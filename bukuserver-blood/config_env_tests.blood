@@ -1,0 +1,52 @@
+namespace bukuserver_blood
+
+priv fn config_of(vars: [(str, str)]) -> Config fails { std.Malformed, std.os.Errno } {
+    provide { std.sys.Env.Fixed(std.sys.EnvMap.from(vars)?), std.sys.Fs.Empty, std.sys.Random.Fixed, std.sys.Stdio.Null } {
+        env_config("/srv/buku")?
+    }
+}
+
+test "an empty environment gives the documented defaults" {
+    let config = config_of([("HOME", "/home/u")])?
+    assert config.db_file == "/home/u/.local/share/buku/bookmarks.db"
+    assert config.secret_key.len() == 48
+    assert config.static_root == "/srv/buku"
+    config.db_file = ""
+    config.secret_key = ""
+    config.static_root = "."
+    assert config == Config {}
+}
+
+test "booleans accept only true, 1, false and 0" {
+    let cases: [(str, bool)] = [("true", true), ("TRUE", true), ("1", true), ("false", false), ("0", false), ("yes", false), ("", false)]
+    for (text, expected) in cases {
+        assert config_of([("BUKUSERVER_READONLY", text.clone())])?.readonly == expected
+    }
+    assert config_of([("BUKUSERVER_AUTOFETCH", "no")])?.autofetch
+    assert !config_of([("BUKUSERVER_DISABLE_FAVICON", "0")])?.disable_favicon
+}
+
+test "enum names ignore case and accept dashes" {
+    assert config_of([("BUKUSERVER_URL_RENDER_MODE", "netloc-tag")])?.url_render_mode == .NetlocTag
+    assert config_of([("BUKUSERVER_URL_RENDER_MODE", "other")])?.url_render_mode == .Full
+    assert config_of([("BUKUSERVER_DB_FILE_SWITCH", "same_dir_existing")])?.db_switch == .SameDirExisting
+    assert config_of([("BUKUSERVER_DB_FILE_SWITCH", "Same-Dir")])?.db_switch == .SameDir
+}
+
+test "per page falls back to the default when it is not positive" {
+    assert config_of([("BUKUSERVER_PER_PAGE", "25")])?.per_page == 25
+    assert config_of([("BUKUSERVER_PER_PAGE", "-3")])?.per_page == 10
+    assert config_of([("BUKUSERVER_PER_PAGE", "many")])?.per_page == 10
+}
+
+test "a database name without a directory goes to the default directory" {
+    assert config_of([("BUKUSERVER_DB_FILE", "work"), ("XDG_DATA_HOME", "/data")])?.db_file == "/data/buku/work.db"
+    assert config_of([("BUKUSERVER_DB_FILE", "/tmp/a.sqlite")])?.db_file == "/tmp/a.sqlite"
+    assert config_of([("BUKU_DEFAULT_DBDIR", "/srv/x/../dbs"), ("HOME", "/home/u")])?.db_file == "/srv/dbs/bookmarks.db"
+}
+
+test "a given secret and theme are used" {
+    let config = config_of([("BUKUSERVER_SECRET_KEY", "test-only"), ("BUKUSERVER_THEME", "Slate")])?
+    assert config.secret_key == "test-only"
+    assert config.theme == "slate"
+}
