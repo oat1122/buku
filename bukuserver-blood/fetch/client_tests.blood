@@ -1,0 +1,107 @@
+namespace bukuserver_blood
+
+priv fn read(url: str) -> Page needs { Fetch } { Fetch.page(url, FetchOptions { permit_ip: true }) }
+
+priv fn redirect_to(path: str, status: u16, location: str) needs { http.ClientStubCtrl } fails { http.InvalidHeader } {
+    let headers: http.ClientHeaders = http.ClientHeaders.new()
+    headers.set("Location", location)?
+    http.ClientStubCtrl.add_route(http.StubRoute { matcher: .Exact { path: path.clone() }, reply: .Ok { status, headers } })
+}
+
+/// The results in this file were compared with buku.fetch_data() on a local server.
+test "a page is fetched and summarized" {
+    provide { std.sys.Clock.Fixed, http.Client.Stub(.empty()), HttpFetch(.None) } {
+        http.ClientStubCtrl.on_get("/", 200, "<title>Home</title><meta name=keywords content='a, b'><meta name=description content=About>")
+        assert read("example.com") == (Page { url: "example.com", title: "Home", desc: "About", keywords: "a,b", status: .Some(200) })
+        let sent = http.ClientStubCtrl.requests()
+        assert sent.len() == 1
+        let names: Vec<str> = []
+        for entry in sent[0].headers.entries() { names.push(entry.name.clone()) }
+        assert names == ["User-Agent", "Sec-Fetch-Mode", "Accept", "DNT"]
+    }
+}
+
+test "refused addresses are not requested" {
+    provide { std.sys.Clock.Fixed, http.Client.Stub(.empty()), HttpFetch(.None) } {
+        assert Fetch.page("http://127.0.0.1/", FetchOptions {}) == (Page { url: "http://127.0.0.1/", bad: true })
+        assert read("about:blank") == (Page { url: "about:blank", bad: true })
+        assert read("ftp://a.test/") == (Page { url: "ftp://a.test/" })
+        assert http.ClientStubCtrl.request_count() == 0
+    }
+}
+
+test "only HEAD for skipped types and immutable bookmarks" {
+    provide { std.sys.Clock.Fixed, http.Client.Stub(.empty()), HttpFetch(.None) } {
+        http.ClientStubCtrl.on_head("/a.pdf", 200)
+        http.ClientStubCtrl.on_head("/page", 404)
+        assert read("http://a.test/a.pdf") == (Page { url: "http://a.test/a.pdf", mime: true, status: .Some(200) })
+        assert Fetch.page("http://a.test/page", FetchOptions { head_only: true }) == (Page { url: "http://a.test/page", mime: true, status: .Some(404) })
+    }
+}
+
+test "permanent redirects change the url and status" {
+    provide { std.sys.Clock.Fixed, http.Client.Stub(.empty()), HttpFetch(.None) } {
+        http.ClientStubCtrl.on_get("/end", 200, "<title>End</title>")
+        redirect_to("/moved", 301, "/temporary")?
+        redirect_to("/temporary", 302, "http://b.test/end")?
+        redirect_to("/found", 302, "/gone")?
+        redirect_to("/gone", 301, "/end")?
+        redirect_to("/lost", 301, "/missing")?
+        http.ClientStubCtrl.on_get("/missing", 404, "<title>Not here</title>")
+        assert read("http://a.test/moved") == (Page { url: "/temporary", title: "End", status: .Some(301) })
+        assert read("http://a.test/found") == (Page { url: "http://a.test/found", title: "End", status: .Some(200) })
+        assert read("http://a.test/lost") == (Page { url: "http://a.test/lost", title: "Not here", status: .Some(404) })
+    }
+}
+
+test "endless and unusable redirects fail" {
+    provide { std.sys.Clock.Fixed, http.Client.Stub(.empty()), HttpFetch(.None) } {
+        redirect_to("/loop", 302, "/loop")?
+        redirect_to("/file", 302, "file:///etc/passwd")?
+        assert read("http://a.test/loop") == (Page { url: "http://a.test/loop" })
+        assert http.ClientStubCtrl.request_count() == 11
+        assert read("http://a.test/file") == (Page { url: "http://a.test/file" })
+    }
+}
+
+test "a forbidden folder is retried once without its slash" {
+    provide { std.sys.Clock.Fixed, http.Client.Stub(.empty()), HttpFetch(.None) } {
+        http.ClientStubCtrl.on_get("/dir/", 403, "<title>Forbidden</title>")
+        http.ClientStubCtrl.on_get("/dir", 200, "<title>Dir</title>")
+        assert read("http://a.test/dir/") == (Page { url: "http://a.test/dir/", title: "Dir", status: .Some(200) })
+        http.ClientStubCtrl.on_get("/", 403, "<title>Never</title>")
+        assert read("http://a.test/") == (Page { url: "http://a.test/", title: "Never", status: .Some(403) })
+    }
+}
+
+test "failures and unknown charsets leave the page empty" {
+    provide { std.sys.Clock.Fixed, http.Client.Stub(.empty()), HttpFetch(.None) } {
+        http.ClientStubCtrl.on_error(.Get, .Exact { path: "/down" }, .Timeout { phase: .Connect })
+        http.ClientStubCtrl.add_route(http.StubRoute { matcher: .Exact { path: "/cut" }, reply: .BodyErr { prefix: std.bytes.of_str("<title>Half</title>"), kind: .Transport { detail: "closed" } } })
+        http.ClientStubCtrl.on_get("/odd", 200, "<meta charset=no-such><title>Odd</title>")
+        assert read("http://a.test/down") == (Page { url: "http://a.test/down" })
+        assert read("http://a.test/cut") == (Page { url: "http://a.test/cut" })
+        assert read("http://a.test/odd") == (Page { url: "http://a.test/odd", status: .Some(200) })
+        assert http.ClientStubCtrl.open_body_count() == 0
+    }
+}
+
+test "reading stops at the size limit" {
+    provide { std.sys.Clock.Fixed, http.Client.Stub(.empty()), HttpFetch(.None) } {
+        let body: Vec<u8> = std.bytes.of_str("<title>Big</title>")
+        let filler: Vec<u8> = Vec.filled(9_000_000, 32u8)
+        body.push_bytes(filler)
+        body.push_bytes("<meta name=description content=late>")
+        http.ClientStubCtrl.on_bytes(.Get, .Exact { path: "/big" }, 200, move body)
+        assert read("http://a.test/big") == (Page { url: "http://a.test/big", title: "Big", status: .Some(200) })
+        assert http.ClientStubCtrl.open_body_count() == 0
+    }
+}
+
+test "nothing is fetched past a configured proxy" {
+    provide { std.sys.Clock.Fixed, http.Client.Stub(.empty()), HttpFetch(.Some("http://proxy.test:3128")) } {
+        assert read("http://a.test/") == (Page { url: "http://a.test/" })
+        assert read("about:blank") == (Page { url: "about:blank", bad: true })
+        assert http.ClientStubCtrl.request_count() == 0
+    }
+}

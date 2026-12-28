@@ -12,7 +12,7 @@ pub struct Page {
     status: Option<i64> = .None,
 }
 
-@derive(Eq, Show)
+@derive(Copy, Eq, Show)
 pub struct FetchOptions {
     /// Accept addresses whose host is a bare IP.
     permit_ip: bool = false,
@@ -21,6 +21,6 @@ pub struct FetchOptions {
 }
 
 /// Reads a web page's title, description and keywords. Never fails: problems show in the `Page`.
-pub service Fetch {
+pub shareable service Fetch {
     fn page(url: str, options: FetchOptions) -> Page
 }

@@ -1,0 +1,51 @@
+namespace bukuserver_blood
+
+priv fn is_bad(url: str) -> bool { is_bad_url(url, FetchOptions { permit_ip: true }) }
+
+/// Cases from test_is_bad_url in tests/test_buku.py.
+test "bad urls" {
+    for url in ["http://example.com", "example.com/#foo/bar", "example.com:80/#foo/bar", "ftp://ftp.somedomain.org"] {
+        assert !is_bad(url)
+        assert !is_bad_url(url, FetchOptions {})
+    }
+    for url in [
+        "http://examplecom.", "http://examplecom.:80", "http://.example.com", "http://example.com.", "http://example.com.:80",
+        "about:newtab", "chrome://version/", "javascript:void(0.0)", "data:,text.with.dots", "http://[", "http://⁈", "", "http://localhost:5000/",
+    ] {
+        assert is_bad(url)
+        assert is_bad_url(url, FetchOptions {})
+    }
+}
+
+test "ip hosts need permit_ip" {
+    for url in ["127.0.0.1", "http://127.0.0.1:80", "http://127.0.0.1:5000/bookmark/"] {
+        assert !is_bad(url)
+        assert is_bad_url(url, FetchOptions {})
+    }
+}
+
+test "mime by extension" {
+    assert has_skipped_mime("http://a.b/X.PDF")
+    assert has_skipped_mime("http://a.b/x.txt")
+    assert !has_skipped_mime("http://a.b/x.pdf?download=1")
+}
+
+test "request address" {
+    assert request_address("example.com") == .Some("http://example.com/")
+    assert request_address("example.com:8080/a") == .Some("http://example.com:8080/a")
+    assert request_address("//example.com/a") == .Some("http://example.com/a")
+    assert request_address("https://me:secret@example.com/a?q=1#part") == .Some("https://example.com/a?q=1")
+    assert request_address("http://example.com/ไทย?q=ก ข") == .Some("http://example.com/%E0%B9%84%E0%B8%97%E0%B8%A2?q=%E0%B8%81%20%E0%B8%82")
+    assert request_address("http://ไทย.com/") == .Some("http://xn--o3cw4h.com/")
+    assert request_address("ftp://example.com/") == .None
+    assert request_address("http://example.com:99999/") == .None
+}
+
+test "redirect address" {
+    assert redirect_address("http://a.test/x/y", "/z?q=1") == .Some("http://a.test/z?q=1")
+    assert redirect_address("https://a.test/x/y", "../up#part") == .Some("https://a.test/up")
+    assert redirect_address("http://a.test/x", "https://b.test") == .Some("https://b.test/")
+    assert redirect_address("http://a.test/", [47, 224, 184, 129]) == .Some("http://a.test/%E0%B8%81")
+    assert redirect_address("http://a.test/", "file:///etc/passwd") == .None
+    assert redirect_address("http://a.test/", "javascript:alert(1)") == .None
+}

@@ -1,0 +1,43 @@
+namespace bukuserver_blood
+
+/// Expected values come from EncodingDetector.find_declared_encoding() and email.message.
+test "declared charset" {
+    assert declared_charset("<meta charset=UTF-8>", "") == "utf-8"
+    assert declared_charset("<meta charset=\"tis-620\" />", "text/html; charset=utf-8") == "tis-620"
+    assert declared_charset("< META http-equiv='Content-Type' content='text/html; charset=windows-874'>", "") == "windows-874"
+    assert declared_charset("<?xml version='1.0' encoding='ISO-8859-1'?><meta charset=utf-8>", "") == "iso-8859-1"
+    assert declared_charset("<?xml version='1.0'?><meta charset=utf-8>", "") == "utf-8"
+    assert declared_charset("<p>charset=no</p>", "text/html; Charset=\"Windows-1252\"") == "windows-1252"
+    assert declared_charset("<meta charset=\"\">", "text/html; charset=latin-1") == "latin-1"
+    assert declared_charset("<meta charset=utf-8", "") == ""
+    assert declared_charset("<meta name=a charset=b charset = 'c d'>", "") == "c"
+    assert declared_charset("<metacharset=x >", "") == ""
+    assert declared_charset("", "text/html") == ""
+}
+
+test "charset beyond the search window is ignored" {
+    let page: str = ""
+    for _ in 0..300 { page.push("<p>text</p>") }
+    page.push("<meta charset=tis-620>")
+    assert declared_charset(page, "") == ""
+}
+
+test "decoding" {
+    assert decode_body([0xe0, 0xb8, 0x81, 0xff], "UTF-8") == .Some("ก\u{fffd}")
+    assert decode_body([0xe0, 0xb8, 0x81], "") == .Some("ก")
+    assert decode_body([0x63, 0x61, 0x66, 0xe9, 0x80], "Windows-1252") == .Some("café€")
+    assert decode_body([0xcd, 0xe9], "iso-8859-1") == .Some("Íé")
+    assert decode_body([0xe4, 0xb7, 0xc2, 0x20, 0x93, 0xdb], "TIS-620") == .Some("ไทย “\u{fffd}")
+    assert decode_body([0xa1, 0xfb], "windows-874") == .Some("ก๛")
+    assert decode_body([0x61, 0xe9], "us-ascii") == .Some("a\u{fffd}")
+    assert decode_body([0x61], "no-such-charset") == .None
+}
+
+@timeout(ms: 2000)
+test "hostile charset declarations stay linear" {
+    for piece in ["charset=x", "<meta x"] {
+        let page: str = "<meta "
+        for _ in 0..200_000 { page.push(piece) }
+        assert declared_charset(page, "") == ""
+    }
+}

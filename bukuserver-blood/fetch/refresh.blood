@@ -1,10 +1,55 @@
 namespace bukuserver_blood
 
+/// Every worker blocks a thread while it waits for a page.
+priv const MAX_FETCH_WORKERS: u64 = 32
+
 /// Port of BukuDb.refreshdb() as the server calls it: re-reads the pages of these bookmarks (all of
 /// them when `ids` is empty) with up to `threads` at a time and stores new titles and descriptions.
-pub fn refresh_bookmarks(_ids: Vec<i64>, _threads: u64, _permit_ip: bool) -> bool
+pub fn refresh_bookmarks(ids: Vec<i64>, threads: u64, permit_ip: bool) -> bool
     needs { Store, Fetch, std.tasks.Tasks }
     fails { StoreError }
 {
-    false
+    let rows: Vec<Record> = rows_to_refresh(ids)?
+    if rows.is_empty() { return false }
+    let workers: u64 = std.num.min<u64>(std.num.min<u64>(threads, MAX_FETCH_WORKERS), rows.len())
+    if workers == 0 { return true }
+    let pages: std.sync.Channel<(u64, Page)> = std.sync.Channel.new(0)
+    defer std.sync.Channel.release(move pages)
+    scope {
+        let fetching = fork {
+            std.tasks.for_n_unordered(rows.len(), workers, { i =>
+                let options: FetchOptions = FetchOptions { permit_ip, head_only: rows[i].flags & IMMUTABLE != 0 }
+                let _ = pages.send((i, Fetch.page(rows[i].url, options)))
+            })
+        }
+        defer std.tasks.Task.cancel(move fetching)
+        for _ in 0..rows.len() {
+            let (i, page) = pages.recv() catch { std.sync.ChannelClosed {} => break }
+            store_page(rows[i].url, page)?
+        }
+    }
+    true
+}
+
+/// FLAG_IMMUTABLE in buku.py: the title was set by hand.
+priv const IMMUTABLE: i64 = 1
+
+priv fn rows_to_refresh(ids: Vec<i64>) -> Vec<Record> needs { Store } fails { StoreError } {
+    if ids.is_empty() { return Store.all([])? }
+    let rows: Vec<Record> = []
+    for id in ids {
+        if Store.by_id(id)? is .Some(row) { rows.push(row) }
+    }
+    rows
+}
+
+/// Finds the row by its URL, because a delete during the download shifts the ids.
+priv fn store_page(url: str, page: Page) needs { Store } fails { StoreError } {
+    if page.bad || page.mime { return }
+    let change: Change = Change {
+        title: if page.title.is_empty() { .None } else { .Some(page.title.clone()) },
+        desc: if page.desc.is_empty() { .None } else { .Some(page.desc.clone()) },
+    }
+    if change == (Change {}) { return }
+    if Store.id_of(url)? is .Some(id) { let _ = Store.update(id, change)? }
 }

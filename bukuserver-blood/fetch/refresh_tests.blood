@@ -1,0 +1,142 @@
+namespace bukuserver_blood
+
+/// Only the operations that a refresh uses do anything.
+priv layer RefreshRows(move start: Vec<Record>): Store {
+    let rows: std.sync.Mutex<Vec<Record>> = std.sync.Mutex.new(move start)
+    defer drop_rows(move rows)
+
+    /// Another client deletes "gone-soon" right after the rows are read.
+    fn all(_order: Vec<str>) -> Vec<Record> fails { StoreError } {
+        let read: Vec<Record> = copy_rows(rows)
+        std.sync.Mutex.with<Vec<Record>, ()>(rows, |mut held: Vec<Record>| -> () {
+            held.clear()
+            for found in read {
+                if !found.url.ends_with("/gone-soon") { held.push(Record { id: held.len().to_i64() + 1, ..found.clone() }) }
+            }
+        })
+        read
+    }
+    fn by_id(id: i64) -> Option<Record> fails { StoreError } { find_row(copy_rows(rows), { found => found.id == id }) }
+    fn id_of(url: str) -> Option<i64> fails { StoreError } {
+        if find_row(copy_rows(rows), { found => found.url == url }) is .Some(found) { .Some(found.id) } else { .None }
+    }
+    fn update(id: i64, change: Change) -> bool fails { StoreError } {
+        if change.title == .Some("refuse") { fail .Database { detail: "disk full" } }
+        std.sync.Mutex.with<Vec<Record>, bool>(rows, |mut held: Vec<Record>| -> bool {
+            for i in 0..held.len() {
+                if held[i].id == id {
+                    if change.title is .Some(title) { held[i].title = .Some(title.clone()) }
+                    if change.desc is .Some(desc) { held[i].desc = desc.clone() }
+                    return true
+                }
+            }
+            false
+        })
+    }
+    fn search(_query: SearchQuery) -> Vec<Record> fails { StoreError } { [] }
+    fn delete(_ids: Vec<i64>) -> u64 fails { StoreError } { 0 }
+    fn max_id() -> i64 fails { StoreError } { 0 }
+    fn tag_counts() -> Vec<(str, u64)> fails { StoreError } { [] }
+    fn insert(_url: str, _title: str, _tags: Vec<str>, _desc: str) -> i64 fails { StoreError } { 0 }
+    fn clear() fails { StoreError } { () }
+    fn swap(_first: i64, _second: i64) -> bool fails { StoreError } { false }
+    fn reorder(_order: Vec<str>) fails { StoreError } { () }
+    fn replace_tag(_old: str, _new: Vec<str>) -> bool fails { StoreError } { false }
+    fn path() -> str { "" }
+    fn switch(_path: str) fails { StoreError } { () }
+}
+
+priv fn drop_rows(move rows: std.sync.Mutex<Vec<Record>>) { let _ = std.sync.Mutex.into_inner(move rows) }
+
+priv fn copy_rows(rows: std.sync.Mutex<Vec<Record>>) -> Vec<Record> {
+    std.sync.Mutex.with<Vec<Record>, Vec<Record>>(rows, |mut held: Vec<Record>| -> Vec<Record> { held.clone() })
+}
+
+priv fn find_row(rows: [Record], wanted: Record -> bool) -> Option<Record> {
+    for i in 0..rows.len {
+        if wanted(rows[i]) { return .Some(rows[i].clone()) }
+    }
+    .None
+}
+
+/// The page's title is the last part of its URL.
+priv layer TitleFromUrl: Fetch {
+    fn page(url: str, options: FetchOptions) -> Page {
+        if options.head_only { return Page { url: url.clone(), mime: true, status: .Some(200) } }
+        let slash: u64 = url.rfind("/") ?? 0
+        let name: str = url[slash + 1..url.len()].clone()
+        if name == "bad" { return Page { url: url.clone(), bad: true } }
+        if name == "untitled" { return Page { url: url.clone(), desc: "only text", keywords: "k", status: .Some(200) } }
+        if name == "down" { return Page { url: url.clone() } }
+        Page { url: url.clone(), title: name, desc: "new", status: .Some(200) }
+    }
+}
+
+/// Answers once two pages are being fetched at the same time, or gives up after five seconds.
+priv layer PairedFetch: Fetch needs { std.sys.Clock } {
+    let started: std.sync.Atomic<u64> = std.sync.Atomic.new(0u64)
+
+    fn page(url: str, _options: FetchOptions) -> Page {
+        let _ = started.fetch_add(1, .SeqCst)
+        for _ in 0..1000 {
+            if started.load(.SeqCst) >= 2 { return Page { url: url.clone(), title: "together", status: .Some(200) } }
+            std.sys.Clock.sleep(std.time.millis(5))
+        }
+        Page { url: url.clone(), title: "alone", status: .Some(200) }
+    }
+}
+
+priv fn row(id: i64, name: str, flags: i64 = 0) -> Record {
+    Record { id, url: "http://a.test/$name", title: .Some("old $id"), tags: ",t,", desc: "old", flags }
+}
+
+priv fn titles() -> str needs { Store } fails { StoreError } {
+    let out: Vec<str> = []
+    for found in Store.all([])? { out.push("${found.id}:${found.title ?? "-"}/${found.desc}") }
+    std.text.join(out, " ")
+}
+
+test "titles and descriptions are replaced only by found ones" {
+    provide { std.tasks.PoolTasks, RefreshRows([row(1, "one"), row(2, "bad"), row(3, "untitled"), row(4, "down"), row(5, "fixed", 1)]), TitleFromUrl } {
+        assert refresh_bookmarks([], 4, true)?
+        assert titles()? == "1:one/new 2:old 2/old 3:old 3/only text 4:old 4/old 5:old 5/old"
+        assert Store.all([])?[0].tags == ",t,"
+    }
+}
+
+test "only the given ids are refreshed" {
+    provide { std.tasks.PoolTasks, RefreshRows([row(1, "one"), row(2, "two"), row(3, "three")]), TitleFromUrl } {
+        assert refresh_bookmarks([3, 1, 9], 1, true)?
+        assert titles()? == "1:one/new 2:old 2/old 3:three/new"
+        assert !refresh_bookmarks([9], 1, true)?
+    }
+}
+
+test "an empty store fails and no threads means no work" {
+    provide { std.tasks.PoolTasks, RefreshRows([]), TitleFromUrl } { assert !refresh_bookmarks([], 4, true)? }
+    provide { std.tasks.PoolTasks, RefreshRows([row(1, "one")]), TitleFromUrl } {
+        assert refresh_bookmarks([], 0, true)?
+        assert titles()? == "1:old 1/old"
+    }
+}
+
+test "a delete during the download does not move titles to other bookmarks" {
+    provide { std.tasks.PoolTasks, RefreshRows([row(1, "gone-soon"), row(2, "two"), row(3, "three")]), TitleFromUrl } {
+        assert refresh_bookmarks([], 1, true)?
+        assert titles()? == "1:two/new 2:three/new"
+    }
+}
+
+test "pages are fetched at the same time" {
+    provide { std.sys.Clock.Live, std.tasks.PoolTasks, RefreshRows([row(1, "one"), row(2, "two")]), PairedFetch } {
+        assert refresh_bookmarks([], 2, true)?
+        assert titles()? == "1:together/old 2:together/old"
+    }
+}
+
+test "a failing store ends the refresh" {
+    provide { std.tasks.PoolTasks, RefreshRows([row(1, "refuse"), row(2, "two"), row(3, "three")]), TitleFromUrl } {
+        let result: Result<bool, StoreError> = try refresh_bookmarks([], 1, true)
+        assert result == .Err(.Database { detail: "disk full" })
+    }
+}
