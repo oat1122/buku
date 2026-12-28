@@ -1,0 +1,64 @@
+namespace bukuserver_blood
+
+/// Port of is_nongeneric_url() and is_bad_url(): addresses that are never requested.
+pub fn is_bad_url(url: str, options: FetchOptions) -> bool {
+    for prefix in ["about:", "apt:", "chrome://", "file://", "place:", "vivaldi://"] {
+        if url.starts_with(prefix) { return true }
+    }
+    let .Some(netloc) = netloc_of(url) else { return true }
+    let host: str = without_port(netloc)
+    if !options.permit_ip && is_dotted_decimal(host) { return true }
+    host.starts_with(".") || host.ends_with(".") || !host.contains(".")
+}
+
+/// Port of is_ignored_mime(): only HEAD is sent for these.
+pub fn has_skipped_mime(url: str) -> bool {
+    let lower: str = url.lower()
+    lower.ends_with(".pdf") || lower.ends_with(".txt")
+}
+
+/// The absolute http(s) address to request for a stored URL; a missing scheme means http.
+/// User names, passwords and fragments are left out, as urllib3 does. `.None` when it cannot be requested.
+pub fn request_address(url: str) -> Option<str> {
+    let .Some(parts) = split_url(url) else { return .None }
+    let full: str = if parts.netloc.is_empty() {
+        "http://${url.trim()}"
+    } else if parts.scheme.is_empty() {
+        "http:${url.trim()}"
+    } else {
+        url.clone()
+    }
+    let parsed: std.url.Url = std.url.parse(full) catch { std.Malformed { .. } => return .None }
+    requestable(parsed)
+}
+
+/// Where a redirect from `base` leads. Raw non-ASCII bytes in `location` are percent-encoded.
+pub fn redirect_address(base: str, location: [u8]) -> Option<str> {
+    let reference: str = ""
+    for i in 0..location.len {
+        let byte: u8 = location[i]
+        if byte < 128 { reference.push(std.text.from_scalar(byte.to_u32())) } else { std.url.encode_component_bytes(mut reference, location[i..i + 1]) }
+    }
+    let target: std.url.Url = std.url.resolve(base, reference) catch { std.Malformed { .. } => return .None }
+    requestable(target)
+}
+
+priv fn requestable(url: std.url.Url) -> Option<str> {
+    if url.scheme != "http" && url.scheme != "https" { return .None }
+    let port: str = if url.port is .Some(number) { ":$number" } else { "" }
+    let query: str = if url.query is .Some(text) { "?$text" } else { "" }
+    .Some("${url.scheme}://${url.host}$port${url.path}$query")
+}
+
+priv fn without_port(netloc: str) -> str {
+    let colon: u64 = netloc.rfind(":") catch { NotFound {} => return netloc.clone() }
+    let stop: u64 = std.text.skip_bytes(netloc, colon + 1, { c => std.text.is_ascii_digit(c) })
+    if stop == netloc.len() && stop > colon + 1 { netloc[0..colon].clone() } else { netloc.clone() }
+}
+
+priv fn is_dotted_decimal(host: str) -> bool {
+    for part in host.split(".") {
+        if part.is_empty() || std.text.skip_bytes(part, 0, { c => std.text.is_ascii_digit(c) }) != part.len() { return false }
+    }
+    true
+}

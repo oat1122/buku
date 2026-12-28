@@ -1,0 +1,261 @@
+{
+ "bookmarks-1000": {
+  "endpoint": "/api/bookmarks",
+  "rows": 1000,
+  "load_average_before": 4.32763671875,
+  "startup_s": {
+   "python": [
+    0.6352,
+    0.5239,
+    0.5084
+   ],
+   "blood": [
+    0.0462,
+    0.0319,
+    0.0337,
+    0.0328,
+    0.0392,
+    0.0342,
+    0.0331,
+    0.0328,
+    0.0329,
+    0.0343
+   ]
+  },
+  "keep": {
+   "python": {
+    "rps": {
+     "median": 475.20000000000005,
+     "min": 453.7,
+     "max": 496.3
+    },
+    "p50_ms": {
+     "median": 15.75255,
+     "min": 15.3991,
+     "max": 16.1112
+    },
+    "p99_ms": {
+     "median": 25.9319,
+     "min": 22.2445,
+     "max": 31.9124
+    },
+    "requests": 14298,
+    "errors": 0,
+    "body_bytes": 250823,
+    "rss_mb": 103.484375,
+    "cpu_us_per_request": 2140.858861379214,
+    "cores_used": 1.0203333333333333
+   },
+   "blood": {
+    "rps": {
+     "median": 1511.2,
+     "min": 1444.4,
+     "max": 1572.2
+    },
+    "p50_ms": {
+     "median": 4.54275,
+     "min": 4.4651,
+     "max": 4.7016
+    },
+    "p99_ms": {
+     "median": 10.5915,
+     "min": 9.1103,
+     "max": 10.9621
+    },
+    "requests": 45315,
+    "errors": 0,
+    "body_bytes": 245319,
+    "rss_mb": 9.859375,
+    "cpu_us_per_request": 659.604987311045,
+    "cores_used": 0.9963333333333334
+   }
+  },
+  "close": {},
+  "load_average_after": 3.205078125
+ },
+ "bookmarks-10000": {
+  "endpoint": "/api/bookmarks",
+  "rows": 10000,
+  "load_average_before": 3.205078125,
+  "startup_s": {
+   "python": [
+    0.6596,
+    0.566,
+    0.5798
+   ],
+   "blood": [
+    0.0454,
+    0.0402,
+    0.0431,
+    0.045,
+    0.0521,
+    0.0396,
+    0.0395,
+    0.0438,
+    0.0393,
+    0.0398
+   ]
+  },
+  "keep": {
+   "python": {
+    "rps": {
+     "median": 47.3,
+     "min": 44.0,
+     "max": 51.8
+    },
+    "p50_ms": {
+     "median": 166.7529,
+     "min": 154.5399,
+     "max": 177.8561
+    },
+    "p99_ms": {
+     "median": 208.9205,
+     "min": 165.2094,
+     "max": 302.3875
+    },
+    "requests": 1498,
+    "errors": 0,
+    "body_bytes": 2494795,
+    "rss_mb": 122.46875,
+    "cpu_us_per_request": 20907.877169559415,
+    "cores_used": 1.044
+   },
+   "blood": {
+    "rps": {
+     "median": 134.6,
+     "min": 120.5,
+     "max": 142.0
+    },
+    "p50_ms": {
+     "median": 50.6796,
+     "min": 49.1093,
+     "max": 57.3337
+    },
+    "p99_ms": {
+     "median": 115.6287,
+     "min": 99.7858,
+     "max": 128.286
+    },
+    "requests": 4065,
+    "errors": 0,
+    "body_bytes": 2439791,
+    "rss_mb": 44.421875,
+    "cpu_us_per_request": 7441.574415744158,
+    "cores_used": 1.0083333333333333
+   }
+  },
+  "close": {},
+  "load_average_after": 3.64794921875
+ },
+ "bookmark-1000": {
+  "endpoint": "/api/bookmarks/{id}",
+  "rows": 1000,
+  "load_average_before": 2.73388671875,
+  "startup_s": {
+   "python": [
+    0.4923,
+    0.5139,
+    0.5027
+   ],
+   "blood": [
+    0.0491,
+    0.0487,
+    0.0469,
+    0.0482,
+    0.0533,
+    0.0422,
+    0.0429,
+    0.0412,
+    0.0421,
+    0.0431
+   ]
+  },
+  "keep": {
+   "python": {
+    "rps": {
+     "median": 2920.05,
+     "min": 2246.8,
+     "max": 3081.2
+    },
+    "p50_ms": {
+     "median": 2.64515,
+     "min": 2.5725,
+     "max": 3.0153
+    },
+    "p99_ms": {
+     "median": 4.458550000000001,
+     "min": 3.1383,
+     "max": 13.2643
+    },
+    "requests": 34044,
+    "errors": 0,
+    "body_bytes": 368,
+    "rss_mb": 102.796875,
+    "cpu_us_per_request": 375.39654564680995,
+    "cores_used": 1.065
+   },
+   "blood": {
+    "rps": {
+     "median": 86216.95000000001,
+     "min": 68873.8,
+     "max": 87974.0
+    },
+    "p50_ms": {
+     "median": 0.0803,
+     "min": 0.0795,
+     "max": 0.0854
+    },
+    "p99_ms": {
+     "median": 0.1772,
+     "min": 0.1664,
+     "max": 0.43
+    },
+    "requests": 1003995,
+    "errors": 0,
+    "body_bytes": 346,
+    "rss_mb": 9.15625,
+    "cpu_us_per_request": 11.703245534091305,
+    "cores_used": 0.9791666666666666
+   }
+  },
+  "close": {
+   "python": {
+    "rps": {
+     "median": 2860.6,
+     "min": 2809.6,
+     "max": 2945.4
+    },
+    "p50_ms": {
+     "median": 2.723,
+     "min": 2.6837,
+     "max": 2.779
+    },
+    "p99_ms": {
+     "median": 3.1586,
+     "min": 3.042,
+     "max": 7.6555
+    },
+    "errors": 0
+   },
+   "blood": {
+    "rps": {
+     "median": 30739.1,
+     "min": 27561.4,
+     "max": 52359.1
+    },
+    "p50_ms": {
+     "median": 0.1573,
+     "min": 0.147,
+     "max": 0.1655
+    },
+    "p99_ms": {
+     "median": 0.7343,
+     "min": 0.2387,
+     "max": 0.7921
+    },
+    "errors": 0
+   }
+  },
+  "load_average_after": 2.8564453125
+ }
+}

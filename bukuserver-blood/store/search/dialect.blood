@@ -1,0 +1,284 @@
+namespace bukuserver_blood
+
+@derive(Copy, Eq, Show)
+pub enum Engine {
+    /// Fast, and takes its idea of a word from `python_unicode()`.
+    Automaton,
+    /// Knows lookaround and backreferences, and has Unicode tables of its own.
+    Backtracking,
+}
+
+/// An expression of Python's `re` rewritten for one engine.
+pub struct Translated {
+    text: str,
+    /// Only the backtracking engine reads this expression as Python does.
+    needs_backtracking: bool,
+}
+
+/// The engines accept more than Python and read some constructs differently. `.None` when Python
+/// refuses the expression; fails with `BadPattern` when there is no counterpart.
+pub fn from_python(text: str, engine: Engine) -> Option<Translated> fails { StoreError } {
+    let scan: Scan = Scan { text: text.clone(), engine, out: std.bytes.Bytes.new() }
+    while scan.at < text.len() {
+        if !scan.step()? { return .None }
+    }
+    .Some(Translated { text: scan.out.into_str_lossy(), needs_backtracking: scan.needs_backtracking })
+}
+
+/// What the last part was, for the quantifier that may follow.
+@derive(Copy, Eq)
+priv enum Last { Nothing, Border, Item, Repeat }
+
+priv struct Scan {
+    text: str,
+    engine: Engine,
+    at: u64 = 0,
+    out: std.bytes.Bytes,
+    needs_backtracking: bool = false,
+    depth: u64 = 0,
+    last: Last = .Nothing,
+    /// Only flags so far, so a group like "(?i)" may follow.
+    leading: bool = true,
+    /// "(?m)" applies to the whole expression.
+    many_lines: bool = false,
+}
+
+priv fn Scan.peek(scan: Scan, ahead: u64) -> u8 {
+    let at: u64 = scan.at + ahead
+    if at < scan.text.len() { scan.text.byte(at) } else { 0u8 }
+}
+
+priv fn Scan.take(mut scan: Scan, count: u64) {
+    for _ in 0..count {
+        scan.out.push_byte(scan.peek(0))
+        scan.at += 1
+    }
+}
+
+/// Handles one part; `false` when Python refuses it.
+priv fn Scan.step(mut scan: Scan) -> bool fails { StoreError } {
+    let byte: u8 = scan.peek(0)
+    if byte == '(' { return scan.group()? }
+    scan.leading = false
+    match byte {
+        '\\' => {
+            let next: u8 = scan.peek(1)
+            scan.last = if next == 'A' || next == 'Z' || next == 'b' || next == 'B' { .Border } else { .Item }
+            return scan.escape(false)?
+        }
+        '[' => {
+            scan.last = .Item
+            return scan.class()?
+        }
+        '*' | '+' | '?' => return scan.repeat(1),
+        '{' => {
+            let size: u64 = scan.bounds()
+            if size > 0 { return scan.repeat(size) }
+            scan.out.push_byte('\\')
+            scan.last = .Item
+        }
+        '^' => scan.last = .Border,
+        '$' => {
+            scan.last = .Border
+            return scan.end_of_line()
+        }
+        ')' => {
+            scan.last = .Item
+            if scan.depth > 0 { scan.depth -= 1 }
+        }
+        '|' => scan.last = .Nothing,
+        _ => scan.last = .Item,
+    }
+    scan.take(1)
+    true
+}
+
+priv fn Scan.repeat(mut scan: Scan, size: u64) -> bool {
+    if scan.last != .Item { return false }
+    if scan.peek(0) == '{' && scan.peek(1) == ',' {
+        scan.out.push_str("{0")
+        scan.at += 1
+        scan.take(size - 1)
+    } else {
+        scan.take(size)
+    }
+    if scan.peek(0) == '+' { scan.needs_backtracking = true }
+    if scan.peek(0) == '?' || scan.peek(0) == '+' { scan.take(1) }
+    scan.last = .Repeat
+    true
+}
+
+/// "$" also matches before a line feed that ends the text; the automaton only has the very end.
+priv fn Scan.end_of_line(mut scan: Scan) -> bool {
+    let next: u8 = scan.peek(1)
+    let is_last: bool = scan.depth == 0 && (next == '|' || scan.at + 1 == scan.text.len())
+    if scan.engine == .Automaton && !scan.many_lines && is_last {
+        scan.out.push_str("(?:\\n?\\z)")
+        scan.at += 1
+        return true
+    }
+    if !scan.many_lines { scan.needs_backtracking = true }
+    scan.take(1)
+    true
+}
+
+/// Length of "{2}", "{2,}", "{,3}" or "{2,3}" here; 0 when "{" is an ordinary character.
+priv fn Scan.bounds(scan: Scan) -> u64 {
+    let size: u64 = 1
+    let commas: u64 = 0
+    while is_digit(scan.peek(size)) || scan.peek(size) == ',' {
+        if scan.peek(size) == ',' { commas += 1 }
+        size += 1
+    }
+    if size == 1 || commas > 1 || scan.peek(size) != '}' { 0 } else { size + 1 }
+}
+
+priv fn is_digit(byte: u8) -> bool { byte >= '0' && byte <= '9' }
+
+priv fn is_hex(byte: u8) -> bool { is_digit(byte) || (byte >= 'a' && byte <= 'f') || (byte >= 'A' && byte <= 'F') }
+
+priv fn is_letter(byte: u8) -> bool { (byte >= 'a' && byte <= 'z') || (byte >= 'A' && byte <= 'Z') }
+
+priv fn Scan.escape(mut scan: Scan, in_class: bool) -> bool fails { StoreError } {
+    if scan.at + 1 >= scan.text.len() { return false }
+    let next: u8 = scan.peek(1)
+    if scan.engine == .Backtracking && python_class(next, in_class) is .Some(class) { return scan.swap(class) }
+    if scan.engine == .Backtracking && in_class && (next == 'W' || next == 'S') { return scan.unsupported()? }
+    match next {
+        'x' => return scan.code_point(2),
+        'u' => return scan.code_point(4),
+        'U' => return scan.code_point(8),
+        'N' => return if scan.peek(2) == '{' { scan.unsupported()? } else { false },
+        'a' => return scan.swap("\\x07"),
+        'v' => return scan.swap("\\x0b"),
+        'b' => if in_class { return scan.swap("\\x08") },
+        'Z' => return if in_class { false } else { scan.swap("\\z") },
+        'A' | 'B' => if in_class { return false },
+        'd' | 'D' | 'f' | 'n' | 'r' | 't' | 's' | 'S' | 'w' | 'W' => {},
+        _ => if is_letter(next) { return false },
+    }
+    scan.take(2)
+    true
+}
+
+/// What Python means by an escape that the backtracking engine reads differently.
+priv fn python_class(escape: u8, in_class: bool) -> Option<str> {
+    if in_class {
+        return match escape {
+            'w' => .Some("\\p{L}\\p{N}_"),
+            's' => .Some("\\s\\x1c-\\x1f"),
+            _ => .None,
+        }
+    }
+    match escape {
+        'w' => .Some("[\\p{L}\\p{N}_]"),
+        'W' => .Some("[^\\p{L}\\p{N}_]"),
+        's' => .Some("[\\s\\x1c-\\x1f]"),
+        'S' => .Some("[^\\s\\x1c-\\x1f]"),
+        'b' => .Some("(?:(?<=[\\p{L}\\p{N}_])(?![\\p{L}\\p{N}_])|(?<![\\p{L}\\p{N}_])(?=[\\p{L}\\p{N}_]))"),
+        'B' => .Some("(?:(?<=[\\p{L}\\p{N}_])(?=[\\p{L}\\p{N}_])|(?<![\\p{L}\\p{N}_])(?![\\p{L}\\p{N}_]))"),
+        _ => .None,
+    }
+}
+
+priv fn Scan.swap(mut scan: Scan, replacement: str) -> bool {
+    scan.out.push_str(replacement)
+    scan.at += 2
+    true
+}
+
+priv fn Scan.code_point(mut scan: Scan, digits: u64) -> bool {
+    for i in 0..digits { if !is_hex(scan.peek(2 + i)) { return false } }
+    scan.out.push_str("\\x{")
+    scan.at += 2
+    scan.take(digits)
+    scan.out.push_str("}")
+    true
+}
+
+/// A set such as "[^a-z]". Sets do not nest in Python and know no operators.
+priv fn Scan.class(mut scan: Scan) -> bool fails { StoreError } {
+    scan.take(1)
+    if scan.peek(0) == '^' { scan.take(1) }
+    let first: bool = true
+    while scan.at < scan.text.len() {
+        let byte: u8 = scan.peek(0)
+        if byte == ']' && !first {
+            scan.take(1)
+            return true
+        }
+        first = false
+        if byte == '\\' {
+            if !scan.escape(true)? { return false }
+            continue
+        }
+        if byte == '[' || byte == ']' || byte == '&' || byte == '~' || byte == '|' { scan.out.push_byte('\\') }
+        scan.take(1)
+    }
+    false
+}
+
+priv fn Scan.group(mut scan: Scan) -> bool fails { StoreError } {
+    let leading: bool = scan.leading
+    scan.leading = false
+    scan.last = .Nothing
+    scan.depth += 1
+    if scan.peek(1) != '?' {
+        scan.take(1)
+        return true
+    }
+    match scan.peek(2) {
+        ':' | '=' | '!' | '>' => scan.take(3),
+        '<' => {
+            if scan.peek(3) != '=' && scan.peek(3) != '!' { return false }
+            scan.take(4)
+        }
+        'P' => {
+            if scan.peek(3) != '<' && scan.peek(3) != '=' { return false }
+            if scan.peek(3) == '<' {
+                scan.take(4)
+                return true
+            }
+            while scan.at < scan.text.len() && scan.peek(0) != ')' { scan.take(1) }
+            scan.last = .Item
+        }
+        '#' => {
+            while scan.at < scan.text.len() && scan.peek(0) != ')' { scan.at += 1 }
+            if scan.at >= scan.text.len() { return false }
+            scan.at += 1
+            scan.depth -= 1
+            scan.leading = leading
+        }
+        '(' => return scan.unsupported()?,
+        _ => return scan.flags(leading)?,
+    }
+    true
+}
+
+/// "(?i)" at the start, or "(?i:" and "(?-i:" anywhere.
+priv fn Scan.flags(mut scan: Scan, leading: bool) -> bool fails { StoreError } {
+    let end: u64 = 2
+    let many_lines: bool = false
+    while is_letter(scan.peek(end)) || scan.peek(end) == '-' {
+        match scan.peek(end) {
+            'm' => many_lines = true,
+            'i' | 's' | 'x' | 'u' | '-' => {},
+            'a' | 'L' => return scan.unsupported()?,
+            _ => return false,
+        }
+        end += 1
+    }
+    let close: u8 = scan.peek(end)
+    if end == 2 || (close != ')' && close != ':') || (close == ')' && !leading) { return false }
+    if close == ')' {
+        scan.leading = true
+        scan.depth -= 1
+        if many_lines { scan.many_lines = true }
+    } else if many_lines {
+        scan.needs_backtracking = true
+    }
+    scan.take(end + 1)
+    true
+}
+
+priv fn Scan.unsupported(scan: Scan) -> bool fails { StoreError } { fail StoreError.BadPattern { pattern: scan.text.clone() } }

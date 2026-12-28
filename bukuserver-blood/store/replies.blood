@@ -1,0 +1,18 @@
+namespace bukuserver_blood
+
+/// Finished JSON bodies of the read endpoints, copied from the snapshot instead of built per request.
+pub shareable service Replies {
+    /// `GET /api/bookmarks/<id>`; `.None` when there is no such bookmark.
+    fn one(id: i64) -> Option<Vec<u8>> fails { StoreError }
+    /// `GET /api/bookmarks` without `order`.
+    fn list() -> Vec<u8> fails { StoreError }
+    /// `GET /api/bookmarks` with `order`: every entry has its "index".
+    fn ordered(order: Vec<str>) -> Vec<u8> fails { StoreError }
+    fn found(query: SearchQuery) -> Vec<u8> fails { StoreError }
+    /// `GET /api/bookmarks/<first>/<last>`; `.None` when the range is not valid.
+    fn range(first: i64, last: i64) -> Option<Vec<u8>> fails { StoreError }
+    /// `GET /api/tags`
+    fn tags() -> Vec<u8> fails { StoreError }
+    /// How many bookmarks have this tag; `.None` when none has.
+    fn tag_uses(name: str) -> Option<u64> fails { StoreError }
+}

@@ -1,0 +1,31 @@
+namespace bukuserver_blood
+
+priv const LISTENER: http.ConnId = http.ConnId { slot: 1, gen: 1 };
+
+priv fn events_waiting() -> u64 needs { http.SseHub } { http.SseHub.drain_pending().len() }
+
+test "a page hears about its start and about every change after that, once" {
+    provide {
+        FixedSettings(Config {}), FakeStore(sample_store()),
+        http.SseHub.MemoryWithKey(std.crypto.SipKey.from_bytes([7; 16]), http.SseHubConfig {}), ChangeTicker,
+    } {
+        let _ = Store.delete([3])?
+        let _ = http.Ticker.on_tick(0)
+        assert events_waiting() == 0
+        assert watch_changes(LISTENER) is .Sse { .. }
+        assert events_waiting() == 1
+        let _ = http.Ticker.on_tick(250)
+        let _ = events_waiting()
+        let _ = http.Ticker.on_tick(500)
+        assert events_waiting() == 0
+        let _ = Store.delete([2])?
+        let _ = http.Ticker.on_tick(750)
+        assert events_waiting() == 1
+        let _ = http.Ticker.on_tick(1000)
+        assert events_waiting() == 0
+        http.SseHub.unsubscribe_all(LISTENER)
+        let _ = Store.delete([1])?
+        let _ = http.Ticker.on_tick(1250)
+        assert events_waiting() == 0
+    }
+}

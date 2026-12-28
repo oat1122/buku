@@ -1,0 +1,95 @@
+namespace bukuserver_blood
+
+/// Expected values come from `re.search(pattern, text, re.IGNORECASE)` in Python 3.13.
+test "expressions match what Python matches" {
+    let tables: regex.Unicode = python_unicode(WordTable.new())
+    let cases: Vec<(str, str, bool)> = [
+        ("(?i)a", "xAx", true),
+        ("a{,3}b", "aab", true),
+        ("x{a}", "x{a}", true),
+        ("[]a]", "]", true),
+        ("[^]a]", "]", false),
+        ("[a&&b]", "&", true),
+        ("[[:alpha:]]", "a]", true),
+        ("[[:alpha:]]", "b", false),
+        ("a*+a", "aaa", false),
+        ("a++b", "aab", true),
+        ("\\Aab\\Z", "ab", true),
+        ("\\Aab\\Z", "ab\n", false),
+        ("ab$$", "ab\n", true),
+        ("ab$$", "ab\n\n", false),
+        ("ab$$|x", "ab\n", true),
+        ("(ab$$)", "ab\n", true),
+        ("(ab$$)\n", "ab\n", true),
+        ("ab$$\n", "ab\n", true),
+        ("(?m)ab$$", "ab\nc", true),
+        ("a$$b", "a$$b", false),
+        ("[$$]", "$$", true),
+        ("\\$$", "$$", true),
+        ("(?s:a.b)", "a\nb", true),
+        ("a.b", "a\nb", false),
+        ("\\bท", "กท ท", true),
+        ("(?P<q>.)(?P=q)", "xaab", true),
+        ("(?#c)a", "a", true),
+        ("\\u0e01", "ก", true),
+        ("[\\x41-\\x43]", "b", true),
+        ("(?<=a)b", "ab", true),
+        ("(?-i:TEST)", "test", false),
+        ("(?-i:i)", "ı", false),
+        ("ß", "SS", false),
+        ("ſ", "s", true),
+        ("İ", "i", true),
+        ("i", "İ", true),
+        ("Fi+x", "fıx", true),
+        ("ı", "I", true),
+        ("\u{212a}", "K", true),
+        ("[^a]", "A", false),
+        ("\\d", "๑", true),
+        ("\\w", "ก", true),
+        ("a|", "zzz", true),
+        ("", "x", true),
+        ("\\s", "\u{1c}", true),
+        ("\\s", "\u{85}", true),
+        ("\\S", "\u{1c}", false),
+        ("[\\s]", "\u{1f}", true),
+        ("[^\\s]", "\u{1f}", false),
+        ("\\s", "\u{180e}", false),
+        ("^b", "a\nb", false),
+        ("(?m)^b", "a\nb", true),
+        ("\\w", "\u{e34}", false),
+        ("\\W", "\u{e34}", true),
+        ("[\\w]", "\u{e34}", false),
+        ("[^\\w]", "\u{e34}", true),
+        ("[\\W]", "\u{e34}", true),
+        ("\\bด\\b", "ดี", true),
+        ("ด\\b", "ดี", true),
+        ("ด\\B", "ดี", false),
+        ("ที\\b", "ที่", false),
+        ("\\w", "\u{203f}", false),
+        ("\\w", "²", true),
+        ("\\d", "²", false),
+        ("\\w", "\u{200d}", false),
+    ]
+    let wrong: Vec<str> = []
+    for case in cases {
+        let found: Option<bool> = if compile_pattern(case.0, tables)? is .Some(pattern) { .Some(pattern.matches(case.1)) } else { .None }
+        if found != .Some(case.2) { wrong.push("${case.0} on ${std.text.show(case.1)}") }
+    }
+    std.test.assert_eq_str("", std.text.show(wrong), "[]")
+}
+
+test "expressions Python refuses are refused" {
+    let tables: regex.Unicode = python_unicode(WordTable.new())
+    let accepted: Vec<str> = []
+    for text in ["\\p{L}", "a**", "a(?i)b", "a*?+", "a{2}{3}", "\\z", "(?<n>a)", "(?1)", "\\1", "a|*", "^*", "{1}", "[z-a]", "(", "[a", "a)", "*", "\\e", "\\x{61}"] {
+        if compile_pattern(text, tables)? is .Some(_) { accepted.push(text.clone()) }
+    }
+    std.test.assert_eq_str("", std.text.show(accepted), "[]")
+}
+
+test "an expression without a counterpart is an error, not an empty result" {
+    let tables: regex.Unicode = python_unicode(WordTable.new())
+    for text in ["\\N{DIGIT ONE}", "(?a:\\w)", "(a)?(?(1)b|c)"] {
+        assert (try compile_pattern(text, tables)) is .Err(_)
+    }
+}

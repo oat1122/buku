@@ -1,0 +1,77 @@
+namespace bukuserver_blood
+
+/// The first route id of the pages; the ids below belong to the API.
+pub const FIRST_WEB_ROUTE: u32 = 100
+
+@derive(Copy, Eq, Show)
+pub enum WebRoute {
+    Front, AppPage, AppChanges, AppFile,
+    Home, HomeSearch,
+    BookmarkList, BookmarkLastPage, BookmarkNew, BookmarkCreate, BookmarkEdit, BookmarkUpdate, BookmarkDetails, BookmarkDelete,
+    BookmarkSwap, BookmarkReorder,
+    TagList, TagLastPage, TagRefresh, TagEdit, TagUpdate, TagDelete,
+    Statistic, StatisticRefresh,
+    BukuserverFile, AdminFile, PagesFile,
+    Favicon,
+    AddSlash,
+}
+
+priv const WEB_ROUTES: [(http.Method, str, WebRoute); 39] = [
+    (.Get, "/", .Front),
+    (.Get, "/app/", .AppPage),
+    (.Get, "/app/changes", .AppChanges),
+    (.Get, "/app/*path", .AppFile),
+    (.Get, "/home/", .Home),
+    (.Post, "/", .HomeSearch),
+    (.Get, "/bookmark/", .BookmarkList),
+    (.Get, "/bookmark/last-page", .BookmarkLastPage),
+    (.Get, "/bookmark/new/", .BookmarkNew),
+    (.Post, "/bookmark/new/", .BookmarkCreate),
+    (.Get, "/bookmark/edit/", .BookmarkEdit),
+    (.Post, "/bookmark/edit/", .BookmarkUpdate),
+    (.Get, "/bookmark/details/", .BookmarkDetails),
+    (.Post, "/bookmark/delete/", .BookmarkDelete),
+    (.Post, "/bookmark/swap", .BookmarkSwap),
+    (.Post, "/bookmark/reorder", .BookmarkReorder),
+    (.Get, "/tag/", .TagList),
+    (.Get, "/tag/last-page", .TagLastPage),
+    (.Post, "/tag/refresh", .TagRefresh),
+    (.Get, "/tag/edit/", .TagEdit),
+    (.Post, "/tag/edit/", .TagUpdate),
+    (.Post, "/tag/delete/", .TagDelete),
+    (.Get, "/statistic/", .Statistic),
+    (.Post, "/statistic/", .StatisticRefresh),
+    (.Get, "/static/bukuserver/*path", .BukuserverFile),
+    (.Get, "/static/admin/*path", .AdminFile),
+    (.Get, "/static/pages/*path", .PagesFile),
+    (.Get, "/favicon.ico", .Favicon),
+    (.Get, "/app", .AddSlash),
+    (.Get, "/home", .AddSlash),
+    (.Get, "/bookmark", .AddSlash),
+    (.Get, "/bookmark/new", .AddSlash),
+    (.Get, "/bookmark/edit", .AddSlash),
+    (.Get, "/bookmark/details", .AddSlash),
+    (.Get, "/tag", .AddSlash),
+    (.Get, "/tag/edit", .AddSlash),
+    (.Get, "/statistic", .AddSlash),
+    (.Post, "/bookmark/new", .AddSlash),
+    (.Post, "/bookmark/edit", .AddSlash),
+]
+
+pub fn web_route(id: u32) -> Option<WebRoute> {
+    if id < FIRST_WEB_ROUTE { return .None }
+    let at: u64 = (id - FIRST_WEB_ROUTE).to_u64()
+    if at < WEB_ROUTES.len { .Some(WEB_ROUTES[at].2) } else { .None }
+}
+
+pub fn web_routes(mut b: http.RouterBuilder) needs { Settings } fails { http.RouteConflict } {
+    for i in 0..WEB_ROUTES.len {
+        let (method, pattern, route) = WEB_ROUTES[i]
+        add_route(mut b, method, pattern, FIRST_WEB_ROUTE + i.to_u32(), plan_of(route))?
+    }
+}
+
+/// Saving a bookmark may fetch its web page, which must not hold up the other requests.
+priv fn plan_of(route: WebRoute) -> http.BodyPlan {
+    if route is .BookmarkCreate | .BookmarkUpdate { http.BodyPlan.Worker {} } else { http.BodyPlan.Buffer {} }
+}

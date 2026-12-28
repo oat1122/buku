@@ -1,0 +1,20 @@
+namespace bukuserver_blood
+
+/// Expected values come from buku.get_netloc().
+test "netloc_of matches buku.get_netloc" {
+    assert netloc_of("http://Example.com:80/a?b#c") == .Some("Example.com:80")
+    assert netloc_of("https://user@host/") == .Some("user@host")
+    assert netloc_of("example.com/a") == .Some("example.com")
+    assert netloc_of("localhost:8080/x") == .Some("localhost:8080")
+    assert netloc_of("//host") == .Some("host")
+    assert netloc_of("  http://a\tb/") == .Some("ab")
+    assert netloc_of("http://[::1]:80/") == .Some("[::1]:80")
+    assert netloc_of("http://[bad/") == .None
+    assert netloc_of("mailto:me@host") == .None
+    assert netloc_of("javascript:void(0)") == .None
+    assert netloc_of("about:newtab") == .None
+    assert netloc_of("") == .None
+    assert netloc_of("?q") == .None
+    assert netloc_of("http://a⁈b.com/") == .None
+    assert netloc_of("http://ไทย.test/⁈") == .Some("ไทย.test")
+}

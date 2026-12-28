@@ -1,0 +1,38 @@
+namespace bukuserver_blood
+
+@derive(Eq, Show)
+pub enum FilterValue { Text(str), Number(i64), Texts(Vec<str>), Numbers(Vec<i64>) }
+
+/// Reads the text of a filter; `.None` when the filter cannot use it, such as "x" for "id equals".
+pub fn filter_value(kind: FilterKind, text: str) -> Option<FilterValue> {
+    if kind.rule is .Search { .. } | .OrderBy | .OrderWithTag { .. } { return .Some(.Text(text.clone())) }
+    let listed: bool = kind.rule == .InList || kind.rule == .NotInList
+    if !is_numeric(kind) {
+        if listed { return .Some(.Texts(split_values(text))) }
+        return .Some(.Text(text.trim()))
+    }
+    if listed {
+        let numbers: Vec<i64> = []
+        for part in split_values(text) { numbers.push(parse_number(part)?) }
+        numbers.sort()
+        return .Some(.Numbers(numbers))
+    }
+    let number: i64 = parse_number(text)?
+    if is_allowed(kind, number) { .Some(.Number(number)) } else { .None }
+}
+
+priv fn is_numeric(kind: FilterKind) -> bool {
+    kind.group == "id" || kind.group == "usage_count" || kind.slug.starts_with("tags_number_")
+}
+
+/// The Python server takes any number for "id top X"; a negative X leaves that many out.
+priv fn is_allowed(kind: FilterKind, number: i64) -> bool {
+    match kind.rule {
+        .TagCountEquals | .TagCountNotEquals | .TagCountGreater => number >= 0,
+        .TagCountSmaller => number >= 1,
+        .TopX | .BottomX => kind.group != "usage_count" || number >= 1,
+        _ => true,
+    }
+}
+
+priv fn split_values(text: str) -> Vec<str> { [part.trim() for part in text.split(",") if !part.trim().is_empty()] }

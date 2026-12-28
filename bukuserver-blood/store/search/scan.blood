@@ -1,0 +1,39 @@
+namespace bukuserver_blood
+
+/// How a text must appear in a column.
+@derive(Copy, Eq, Show)
+pub enum Fit {
+    /// Between word borders, like `\b` in BukuDb._search_clause().
+    Word,
+    /// Between commas.
+    Tag,
+    /// Anywhere, like LIKE in SQLite: only ASCII letters ignore case.
+    Part,
+}
+
+/// Sets `hits[row]` for every row where `text` appears in `column`. `original` is the unfolded column.
+pub fn mark_rows(column: Column, original: |u64| -> str, text: str, fit: Fit, words: WordTable, mut hits: Vec<bool>) {
+    let key: std.bytes.Bytes = std.bytes.Bytes.new()
+    if fit == .Tag { key.push_byte(',') }
+    push_folded(mut key, text)
+    if fit == .Tag { key.push_byte(',') }
+    let needle: [u8] = key.view_of()
+    let hay: [u8] = column.bytes.view_of()
+    // `\b` is added beside letters and digits only: "_" is a word character without a border.
+    let word_first: bool = fit == .Word && words.starts_at(needle, 0) && needle[0] != '_'
+    let word_last: bool = fit == .Word && words.ends_at(needle, needle.len) && needle[needle.len - 1] != '_'
+    let row: u64 = 0
+    let at: u64 = 0
+    while at < hay.len {
+        let found: u64 = std.bytes.find(hay, at, hay.len, needle)
+        if found >= hay.len { break }
+        while column.ends[row] <= found { row += 1 }
+        let joined: bool = (word_first && words.ends_at(hay, found)) || (word_last && words.starts_at(hay, found + needle.len))
+        if joined {
+            at = found + 1
+        } else {
+            hits[row] = fit != .Part || has_ascii_folded(original(row), text)
+            at = column.ends[row] + 1
+        }
+    }
+}

@@ -1,0 +1,30 @@
+namespace bukuserver_blood
+
+priv fn members(text: str) -> Members fails { Refusal, std.json.Bad } { Members.of(std.json.decode<std.json.Value>(text)?)? }
+
+/// The texts are what SQLite holds after Python stored the same JSON value.
+test "numbers carry the text SQLite stores" {
+    let body: Members = members("{\"a\":5,\"b\":-0,\"c\":1.50,\"d\":1e3,\"e\":1e400,\"f\":-1e400,\"g\":true,\"h\":false,\"i\":0.0}")?
+    let shown: Vec<str> = []
+    for name in ["a", "b", "c", "d", "e", "f", "g", "h", "i"] {
+        if body.field(name) is .Number { text, zero } { shown.push(if zero { "$text zero" } else { text.clone() }) }
+    }
+    assert shown == ["5", "0 zero", "1.5", "1000.0", "Inf", "-Inf", "1", "0 zero", "0.0 zero"]
+}
+
+test "values that cannot be stored are unusable" {
+    let body: Members = members("{\"a\":99999999999999999999,\"b\":[1],\"c\":{\"x\":1},\"d\":[],\"e\":{},\"f\":null}")?
+    for name in ["a", "b", "c"] { assert body.field(name) == .Unusable }
+    for name in ["d", "e"] { assert body.field(name) == .Empty }
+    for name in ["f", "missing"] { assert body.field(name) == .Missing }
+}
+
+test "tags are checked one by one" {
+    let body: Members = members("{\"tags\":[\"ok\",\"a,b\",\" \",5],\"text\":\"x\",\"none\":[]}")?
+    let problems: Problems = Problems {}
+    assert body.texts("tags", true, mut problems) is .None
+    assert body.texts("text", true, mut problems) is .None
+    assert problems.fields == [("tags", "[[],[\"Invalid input.\"],[\"Invalid input.\"],[\"The value must be a string.\"]]"), ("text", "[\"Invalid input.\"]")]
+    let more: Problems = Problems {}
+    assert body.required_texts("none", true, mut more) == [] && more.fields == [("none", "[\"This field is required.\"]")]
+}

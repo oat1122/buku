@@ -1,0 +1,132 @@
+namespace bukuserver_blood
+
+/// Keeps the bookmarks that pass every active filter; searching and sorting were the store's part.
+pub fn filter_bookmarks(mut rows: Vec<Record>, active: [ActiveFilter], kinds: [FilterKind]) {
+    for i in 0..active.len {
+        let kind: FilterKind = kinds[active[i].index].clone()
+        let .Some(value) = filter_value(kind, active[i].value) else { continue }
+        match kind.group {
+            "id" => {
+                let wanted: NumberTest = number_test(kind.rule, value, [row.id for row in rows])
+                rows.retain({ row => number_passes(wanted, row.id) })
+            }
+            "url" => rows.retain({ row => text_passes(kind.rule, value, row.url) }),
+            "title" => rows.retain({ row => text_passes(kind.rule, value, row.title.clone() ?? "") }),
+            "tags" => rows.retain({ row => tags_pass(kind.rule, value, row.tags) }),
+            _ => {}
+        }
+    }
+}
+
+/// The same for the rows of the tag page: name and usage count.
+pub fn filter_tags(mut rows: Vec<(str, u64)>, active: [ActiveFilter], kinds: [FilterKind]) {
+    for i in 0..active.len {
+        let kind: FilterKind = kinds[active[i].index].clone()
+        let .Some(value) = filter_value(kind, active[i].value) else { continue }
+        if kind.group == "name" {
+            rows.retain({ row => text_passes(kind.rule, value, row.0) })
+        } else {
+            let wanted: NumberTest = number_test(kind.rule, value, [row.1.to_i64() for row in rows])
+            rows.retain({ row => number_passes(wanted, row.1.to_i64()) })
+        }
+    }
+}
+
+priv fn text_passes(rule: FilterRule, value: FilterValue, text: str) -> bool {
+    match (rule, value) {
+        (.Equals, .Text(wanted)) => text == wanted,
+        (.NotEquals, .Text(wanted)) => text != wanted,
+        (.Contains, .Text(part)) => text.contains(part),
+        (.NotContains, .Text(part)) => !text.contains(part),
+        (.NetlocMatch, .Text(netloc)) => (netloc_of(text) ?? "") == netloc,
+        (.InList, .Texts(list)) => list.contains(text),
+        (.NotInList, .Texts(list)) => !list.contains(text),
+        _ => true,
+    }
+}
+
+priv fn tags_pass(rule: FilterRule, value: FilterValue, tags: str) -> bool {
+    match (rule, value) {
+        (.HasTag, .Text(tag)) => has_tag(tags, tag),
+        (.LacksTag, .Text(tag)) => !has_tag(tags, tag),
+        (.TagCountEquals, .Number(count)) => split_tags(tags).len().to_i64() == count,
+        (.TagCountNotEquals, .Number(count)) => split_tags(tags).len().to_i64() != count,
+        (.TagCountGreater, .Number(count)) => split_tags(tags).len().to_i64() > count,
+        (.TagCountSmaller, .Number(count)) => split_tags(tags).len().to_i64() < count,
+        _ => true,
+    }
+}
+
+/// The stored text ",a,b," has empty edges, so an empty name matches every bookmark as in Python.
+priv fn has_tag(tags: str, name: str) -> bool {
+    if name.is_empty() { return true }
+    for tag in split_tags(tags) {
+        if tag.trim() == name { return true }
+    }
+    false
+}
+
+/// A rule on a number; rules about the whole column have become a sorted list of numbers.
+priv enum NumberTest { Equals(i64), NotEquals(i64), Greater(i64), Smaller(i64), In(Vec<i64>), NotIn(Vec<i64>), Any }
+
+priv fn number_test(rule: FilterRule, value: FilterValue, column: Vec<i64>) -> NumberTest {
+    match (rule, value) {
+        (.Equals, .Number(n)) => .Equals(n),
+        (.NotEquals, .Number(n)) => .NotEquals(n),
+        (.GreaterThan, .Number(n)) => .Greater(n),
+        (.SmallerThan, .Number(n)) => .Smaller(n),
+        (.InList, .Numbers(list)) => .In(list.clone()),
+        (.NotInList, .Numbers(list)) => .NotIn(list.clone()),
+        (.BottomX, .Number(n)) => .In(first_values(distinct(column), n)),
+        (.TopX, .Number(n)) => {
+            let falling: Vec<i64> = distinct(column)
+            falling.reverse()
+            let top: Vec<i64> = first_values(falling, n)
+            top.reverse()
+            .In(top)
+        }
+        (.TopMostCommon, .Number(n)) => .In(most_common(column, n)),
+        _ => .Any,
+    }
+}
+
+priv fn number_passes(wanted: NumberTest, number: i64) -> bool {
+    match wanted {
+        .Equals(n) => number == n,
+        .NotEquals(n) => number != n,
+        .Greater(n) => number > n,
+        .Smaller(n) => number < n,
+        .In(list) => is_listed(list, number),
+        .NotIn(list) => !is_listed(list, number),
+        .Any => true,
+    }
+}
+
+priv fn is_listed(sorted: Vec<i64>, number: i64) -> bool {
+    try { let _ = sorted.binary_search(number)?; true } catch { std.NotFound => false }
+}
+
+priv fn distinct(column: Vec<i64>) -> Vec<i64> {
+    let values: Vec<i64> = column.clone()
+    values.sort()
+    values.dedup()
+    values
+}
+
+/// Python's values[:count], where a negative count leaves out the last ones.
+priv fn first_values(values: Vec<i64>, count: i64) -> Vec<i64> {
+    let len: i64 = values.len().to_i64()
+    let end: i64 = if count < 0 { std.num.max(len.saturating_add(count), 0) } else { std.num.min(count, len) }
+    values.slice(0, end.to_u64())
+}
+
+/// The `count` numbers that occur most often, sorted; among equals the first ones win.
+priv fn most_common(column: Vec<i64>, count: i64) -> Vec<i64> {
+    let times: Map<i64, u64> = Map.new()
+    for number in column { times.insert(number, (times.get_cloned(number) ?? 0) + 1) }
+    let ranked: Vec<(i64, u64)> = times.entries()
+    ranked.sort_by({ a, b => b.1.cmp(a.1) })
+    let top: Vec<i64> = first_values([entry.0 for entry in ranked], std.num.max(count, 0))
+    top.sort()
+    top
+}

@@ -1,0 +1,35 @@
+namespace bukuserver_blood
+
+pub const RECORD_CREATED: str = "Record was successfully created."
+pub const RECORD_SAVED: str = "Record was successfully saved."
+
+/// Shows the waiting messages once; on bookmark pages the message about a saved record links to it.
+pub fn take_alerts(mut visit: Visit, tab: NavTab) -> html.Html {
+    let flashes: Vec<Flash> = std.mem.take(mut visit.session.flashes)
+    let saved: i64 = 0
+    if tab == .Bookmarks {
+        saved = visit.session.saved
+        visit.session.saved = 0
+    }
+    html.each(flashes, { flash => alert(visit, flash, saved) })
+}
+
+priv fn alert(visit: Visit, flash: Flash, saved: i64) -> html.Html {
+    let kind: str = if flash.ok { "success" } else { "danger" }
+    let links: bool = saved != 0 && (flash.text == RECORD_CREATED || flash.text == RECORD_SAVED)
+    let text: html.Html = if links { html"<a href=\"${saved_url(visit, saved)}\">${flash.text}</a>" } else { html"${flash.text}" }
+    html"""
+<div class="alert alert-$kind alert-dismissable">
+  <button type="button" class="close" data-dismiss="alert" aria-hidden="true">&times;</button>
+  $text
+</div>
+"""
+}
+
+priv fn saved_url(visit: Visit, id: i64) -> str {
+    let back: str = arg(visit, "url")
+    let pairs: Vec<(str, str)> = [("id", "$id"), ("url", if back.is_empty() { own_url(visit) } else { back })]
+    let popup: str = popup_of(visit)
+    if !popup.is_empty() { pairs.push(("popup", popup)) }
+    link_to(visit, "/bookmark/details/", pairs)
+}

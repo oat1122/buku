@@ -1,0 +1,25 @@
+namespace bukuserver_blood
+
+test "query strings are encoded like url_for" {
+    assert with_query("/bookmark/", []) == "/bookmark/"
+    let pairs: Vec<(str, str)> = [("url", "/bookmark/?page=2&x=a b"), ("flt0_title_equals", "ก+%\"")]
+    assert with_query("/a", pairs) == "/a?url=/bookmark/?page%3D2%26x%3Da+b&flt0_title_equals=%E0%B8%81%2B%25%22"
+    assert with_query("/", [("k", "_.-~!$$'()*,/:;?@")]) == "/?k=_.-~!$$'()*,/:;?@"
+}
+
+test "a redirect location cannot break the header" {
+    assert location_of("/a?b=ก\r\nSet-Cookie: x") == "/a?b=%E0%B8%81%0D%0ASet-Cookie:%20x"
+    assert location_of("/a?b=%20&c=1+2") == "/a?b=%20&c=1+2"
+}
+
+test "only targets on this host are safe" {
+    let host = "localhost:5001"
+    let safe: Vec<str> = ["/bookmark/", "/bookmark/?page=2", "?page=2", "http://localhost:5001/tag/", "", "/a?url=/b?url=/c"]
+    let unsafe: Vec<str> = [
+        "//evil.test/", "/\\evil.test", "\\\\evil.test", "http://evil.test/", "javascript:alert(1)", "java\nscript:alert(1)",
+        "/\t/evil.test", "http:evil.test", "https:///evil.test", "/a?url=//evil.test", "http://[bad", "data:text/html,x",
+        "/a?url=/b?url=/c?url=/d?url=/e",
+    ]
+    assert [t.clone() for t in safe if !is_safe_target(t, host)].len() == 0
+    assert [t.clone() for t in unsafe if is_safe_target(t, host)].len() == 0
+}

@@ -1,0 +1,30 @@
+namespace bukuserver_blood
+
+/// The "Entry" cell of the bookmark list.
+pub fn entry_cell(visit: Visit, row: Record) -> html.Html {
+    let mode: UrlRenderMode = visit.config.url_render_mode
+    let netloc: str = netloc_of(row.url) ?? ""
+    let has_scheme: bool = !scheme_of(row.url).is_empty()
+    let netloc_url: str = filtered_url(visit, "url_netloc_match", netloc)
+    let shows_icon: bool = !netloc.is_empty() && !visit.config.disable_favicon
+    let shows_badge: bool = !netloc.is_empty() && mode != .Netloc
+    let shows_netloc: bool = !netloc.is_empty() && mode == .Netloc
+    let leads_somewhere: bool = !netloc.is_empty() && has_scheme
+    html"""
+${html.when(shows_icon) { html"${favicon(netloc)} " }}
+<span class="title" title="${row.url}">${entry_title(visit, row, leads_somewhere)}</span>
+${html.when(shows_netloc) { html"<span class=\"netloc\"> (<a href=\"$netloc_url\">$netloc</a>)</span>" }}
+${html.when(!has_scheme) { html"<span class=\"link\">${row.url}</span>" }}
+${html.when(has_scheme && mode == .Full) { html"<span class=\"link\">${bookmark_link(visit, row.url, row.url)}</span>" }}
+<div class="tag-list">${html.when(shows_badge) { badge(netloc_url, "success", html"netloc:$netloc") }}${tag_badges(visit, row.tags)}</div>
+${html.when(!row.desc.is_empty()) { html"<div class=\"description\">${row.desc}</div>" }}
+"""
+}
+
+/// In "full" mode the address has its own link, so a title that would lead nowhere stays plain text.
+priv fn entry_title(visit: Visit, row: Record, leads_somewhere: bool) -> html.Html {
+    let title: str = row.title.clone() ?? ""
+    if title.is_empty() { title = "<EMPTY TITLE>" }
+    if visit.config.url_render_mode == .Full && !leads_somewhere { return html"$title" }
+    bookmark_link(visit, row.url, title)
+}

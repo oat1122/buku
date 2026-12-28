@@ -1,0 +1,87 @@
+namespace bukuserver_blood
+
+/// The answers of bukuserver/response.py.
+@derive(Copy, Eq, Show)
+pub enum Outcome {
+    Success, Failure, Removed, InvalidRequest, InputNotValid, TagNotValid, DbNameNotValid,
+    BookmarkNotFound, RangeNotValid, TagNotFound, DbNotFound, ReadOnly,
+}
+
+priv fn status_of(outcome: Outcome) -> (u16, str) {
+    match outcome {
+        .Success => (200u16, "Success."),
+        .Failure => (409u16, "Failure."),
+        .Removed => (410u16, "Functionality no longer available."),
+        .InvalidRequest => (400u16, "Ill-formed request."),
+        .InputNotValid => (422u16, "Input data not valid."),
+        .TagNotValid => (422u16, "Invalid tag."),
+        .DbNameNotValid => (422u16, "Invalid DB name."),
+        .BookmarkNotFound => (404u16, "Bookmark not found."),
+        .RangeNotValid => (404u16, "Range not valid."),
+        .TagNotFound => (404u16, "Tag not found."),
+        .DbNotFound => (404u16, "DB not found."),
+        .ReadOnly => (403u16, "The server is read-only."),
+    }
+}
+
+/// `fields` are extra members of the body: a name and its value, already written as JSON.
+pub fn reply(outcome: Outcome, fields: Vec<(str, str)> = []) -> http.Response {
+    let (status, message) = status_of(outcome)
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    out.push_str(if outcome == Outcome.Success { "{\"status\":0,\"message\":" } else { "{\"status\":1,\"message\":" })
+    std.json.push_str(mut out, message)
+    for field in fields {
+        out.push_byte(',')
+        std.json.push_str(mut out, field.0)
+        out.push_byte(':')
+        out.push_str(field.1)
+    }
+    out.push_byte('}')
+    json_response(status, out.into_vec())
+}
+
+pub fn json_response(status: u16, move body: Vec<u8>) -> http.Response {
+    http.Response.bytes(status, move body).with_content_type("application/json")
+}
+
+/// Response.from_flag() of bukuserver/response.py.
+pub fn reply_flag(done: bool) -> http.Response { reply(if done { Outcome.Success } else { Outcome.Failure }) }
+
+/// Why a handler stops early.
+@derive(Eq, Show)
+pub enum Refusal {
+    Answer(Outcome),
+    Invalid(Problems),
+    /// The content type does not announce JSON.
+    NotJson,
+    /// JSON of a shape that makes the reference server fail with 500.
+    WrongShape,
+}
+
+pub fn refuse_input(problems: Problems) -> http.Response { reply(.InputNotValid, [("errors", problems.to_json())]) }
+
+pub fn json_text(text: str) -> str { std.json.encode<str>(text) }
+
+/// What is wrong with a request, field by field; the values are JSON.
+@derive(Eq, Show)
+pub struct Problems { fields: Vec<(str, str)> = [] }
+
+pub fn Problems.is_empty(problems: Problems) -> bool { problems.fields.is_empty() }
+
+pub fn Problems.add(mut problems: Problems, field: str, message: str) {
+    problems.fields.push((field.clone(), "[${json_text(message)}]"))
+}
+
+pub fn Problems.add_json(mut problems: Problems, field: str, json: str) { problems.fields.push((field.clone(), json.clone())) }
+
+pub fn Problems.to_json(problems: Problems) -> str {
+    let out: str = "{"
+    for i in 0..problems.fields.len() {
+        if i > 0 { out.push(",") }
+        out.push(json_text(problems.fields[i].0))
+        out.push(":")
+        out.push(problems.fields[i].1)
+    }
+    out.push("}")
+    out
+}

@@ -1,0 +1,31 @@
+namespace bukuserver_blood
+
+/// Exchanges the indices of two bookmarks.
+pub fn submit_swap(visit: Visit) -> http.Response needs { Store } fails { StoreError } {
+    let first: i64 = parse_number(field(visit, "id1")) ?? 0
+    let second: i64 = parse_number(field(visit, "id2")) ?? 0
+    if first > 0 && second > 0 { let _ = Store.swap(first, second)? }
+    redirect_page(return_url(visit, "/bookmark/"))
+}
+
+/// Renumbers all bookmarks to the order that the "order" filters of the list ask for.
+pub fn submit_reorder(mut visit: Visit) -> http.Response needs { Store } fails { StoreError } {
+    let kinds: Vec<FilterKind> = bookmark_filters()
+    let active: Vec<ActiveFilter> = order_filters(field(visit, "filters"), kinds) catch {
+        std.json.Bad { .. } => return http.Response.text(400, "invalid filters")
+    }
+    Store.reorder(bookmark_order(active, kinds))?
+    add_flash(mut visit.session, .Success, "Reordered bookmarks in DB")
+    redirect_page(link_to(visit, "/bookmark/", []))
+}
+
+/// Reads the content of #active-filters-data: [[index, group, value], …]
+priv fn order_filters(text: str, kinds: [FilterKind]) -> Vec<ActiveFilter> fails { std.json.Bad } {
+    let active: Vec<ActiveFilter> = []
+    let entries = std.json.Cursor.new(text)
+    while entries.next_elem()? is .Some(entry) {
+        let index: u64 = entry.index(0)?.as_u64()?
+        if index < kinds.len { active.push(ActiveFilter { index, value: entry.index(2)?.as_str()? }) }
+    }
+    active
+}

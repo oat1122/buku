@@ -1,0 +1,21 @@
+namespace bukuserver_blood
+
+/// Reads a raw `{id}` path segment: `.None` unless it is all digits. Numbers beyond 64 bits become
+/// the largest id, which no bookmark has.
+pub fn parse_id(segment: str) -> Option<i64> {
+    let text: str = read_segment(segment)
+    if text.is_empty() { return .None }
+    for i in 0..text.len() {
+        let digit: u8 = text.byte(i)
+        if digit < '0' || digit > '9' { return .None }
+    }
+    let id: i64 = std.num.parse_i64(text) catch { std.Malformed { .. } | std.Overflow { .. } => std.i64.MAX }
+    .Some(id)
+}
+
+/// Percent-decodes a path segment; bytes that are not UTF-8 become U+FFFD.
+pub fn read_segment(segment: str) -> str {
+    let text: str = ""
+    std.enc.push_percent_decode_lossy(mut text, segment)
+    text
+}

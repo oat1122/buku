@@ -1,0 +1,69 @@
+namespace bukuserver_blood
+
+pub fn open_tag_form(mut visit: Visit) -> http.Response needs { std.sys.Random } fails { std.os.Errno } {
+    if visit.config.readonly { return redirect_page(return_url(visit, "/tag/")) }
+    let name: str = arg(visit, "id")
+    tag_form(mut visit, name, 200)?
+}
+
+/// Renames a tag everywhere; several names separated by commas replace it with all of them.
+pub fn submit_tag_form(mut visit: Visit) -> http.Response needs { Store, std.sys.Random } fails { StoreError, std.os.Errno } {
+    let old: str = arg(visit, "id")
+    if old.is_empty() { return missing_record(mut visit, "/tag/") }
+    let given: str = field(visit, "name")
+    if !csrf_matches(visit.session, field(visit, "csrf_token")) {
+        add_flash(mut visit.session, .Error, "Failed to save record. $EXPIRED_FORM")
+        return tag_form(mut visit, given, 400)?
+    }
+    if given.trim().is_empty() {
+        add_flash(mut visit.session, .Error, "Failed to save record.")
+        return tag_form(mut visit, given, 200)?
+    }
+    let names: Vec<str> = normal_tags(split_tags(given))
+    if names.is_empty() {
+        add_flash(mut visit.session, .Error, "Failed to update record. Tag name cannot be blank.")
+        return tag_form(mut visit, given, 200)?
+    }
+    if !Store.replace_tag(old, names)? {
+        add_flash(mut visit.session, .Error, "Failed to update record. Original and replacement tags are the same.")
+        return tag_form(mut visit, given, 200)?
+    }
+    add_flash(mut visit.session, .Success, RECORD_SAVED)
+    let back: str = return_url(visit, "/tag/")
+    if was_pressed(visit, "_continue_editing") {
+        return redirect_page(link_to(visit, "/tag/edit/", [("id", std.text.join(names, ",")), ("url", back)]))
+    }
+    redirect_page(back)
+}
+
+pub fn submit_tag_delete(mut visit: Visit) -> http.Response needs { Store } fails { StoreError } {
+    let name: str = field(visit, "id")
+    // an empty name would stand for every bookmark without tags
+    if !name.is_empty() && Store.replace_tag(name, [])? {
+        add_flash(mut visit.session, .Success, "Record was successfully deleted.")
+    } else {
+        add_flash(mut visit.session, .Error, "Record does not exist.")
+    }
+    redirect_page(return_url(visit, "/tag/"))
+}
+
+priv fn tag_form(mut visit: Visit, name: str, status: u16) -> http.Response needs { std.sys.Random } fails { std.os.Errno } {
+    let csrf: str = csrf_token(mut visit.session)?
+    let back: str = return_url(visit, "/tag/")
+    let input = FormField {
+        name: "name", label: "Name", value: name.clone(), required: true,
+        missing: !visit.form.is_empty() && name.trim().is_empty(),
+    }
+    let body: html.Html = html"""
+${record_tabs([("List", .Some(back.clone())), ("Edit", .None)])}
+<form action="" method="POST" role="form" class="admin-form">
+  <fieldset>
+    <input name="csrf_token" type="hidden" value="$csrf">
+    ${record_field(input)}
+    ${submit_row([("_continue_editing", "Save and Continue Editing")], back)}
+  </fieldset>
+</form>
+"""
+    let scripts: Vec<str> = ["admin/admin/js/form.js?v=1.0.1", "pages/form.js"]
+    show_page(mut visit, WebPage { tab: .Tags, body, scripts, status })
+}

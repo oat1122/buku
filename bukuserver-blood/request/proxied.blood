@@ -1,0 +1,20 @@
+namespace bukuserver_blood
+
+/// Each route also exists under the reverse proxy prefix, this far above its own id.
+priv const PROXIED_ROUTES: u32 = 1000
+
+/// Adds a route to the router of the server, with and without the reverse proxy prefix.
+pub fn add_route(mut b: http.RouterBuilder, method: http.Method, pattern: str, id: u32, plan: http.BodyPlan)
+    needs { Settings }
+    fails { http.RouteConflict }
+{
+    b.add_with_plan(method, pattern, id, plan)?
+    let prefix: str = Settings.config().reverse_proxy_path
+    if prefix.starts_with("/") && !prefix.ends_with("/") { b.add_with_plan(method, "$prefix$pattern", id + PROXIED_ROUTES, plan)? }
+}
+
+/// The id that `add_route` was given for the matched route.
+pub fn own_route_id(req: http.Request) -> u32 {
+    let id: u32 = req.route_id()
+    if id == http.NO_ROUTE || id < PROXIED_ROUTES { id } else { id - PROXIED_ROUTES }
+}

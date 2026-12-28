@@ -1,0 +1,15 @@
+namespace bukuserver_blood
+
+/// Whether `static_root` is a checkout that holds the files of the pages.
+pub fn has_static_files(static_root: str) -> bool needs { std.sys.Fs } {
+    std.sys.Fs.exists(std.path.join(static_root, "bukuserver-blood/static/admin")) ?? false
+}
+
+/// Serves one file of an area; the files of the Python server stay in their own folder.
+pub fn static_file(req: http.Request, area: str, file: str, static_root: str) -> http.Response needs { std.sys.Fs } {
+    let folder: str = if area == "bukuserver" { "bukuserver/static/bukuserver" } else { "bukuserver-blood/static/$area" }
+    let root: std.path.OsPath = std.path.OsPath.from_str(std.path.join(static_root, folder))
+    // vendored files are linked with ?v=<version>, the others may change between two requests
+    let cache: str = if area == "admin" { "public, max-age=604800" } else { "no-cache" }
+    http.serve_file(root, file, req, http.FileOptions { index: .None, cache_control: .Some(cache) })
+}

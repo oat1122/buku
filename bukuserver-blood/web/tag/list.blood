@@ -1,0 +1,98 @@
+namespace bukuserver_blood
+
+/// Titles and CSS names of the columns, by their number in `sort=`.
+priv const TAG_COLUMNS: [(str, str); 2] = [("Name", "name"), ("Usage Count", "usage_count")]
+
+pub fn tag_list(mut visit: Visit) -> http.Response needs { Store, std.sys.Random } fails { StoreError, std.os.Errno } {
+    let kinds: Vec<FilterKind> = tag_filters()
+    let state: ListState = read_list_state(mut visit, kinds)
+    let rows: Vec<(str, u64)> = tag_rows(state, kinds)?
+    let (from, to) = page_range(state, rows.len())
+    let own: str = list_url(visit, .Tags, state, kinds)
+    let csrf: str = csrf_token(mut visit.session)?
+    let table: html.Html = html"""
+<table class="table table-striped table-bordered table-hover model-list">
+  <thead>
+    <tr>
+      <th>&nbsp;</th>
+      ${html.each([i for i in 0..TAG_COLUMNS.len], { i => tag_header(visit, state, i) })}
+    </tr>
+  </thead>
+  ${html.each([i for i in from..to], { i => tag_row(visit, rows[i], own, csrf) })}
+  ${html.when(from == to) { empty_list() }}
+</table>
+"""
+    let tabs: html.Html = html"""
+<li class="nav-item">
+  <form id="refresh" class="d-none" method="POST" action="${link_to(visit, "/tag/refresh", [])}"></form>
+  <a class="nav-link" id="refresh-link" href="#">Refresh</a>
+</li>
+"""
+    show_list(mut visit, ListFrame { tab: .Tags, state, kinds, count: rows.len(), tabs, table })
+}
+
+pub fn tag_last_page(mut visit: Visit) -> http.Response needs { Store } fails { StoreError } {
+    let kinds: Vec<FilterKind> = tag_filters()
+    let state: ListState = read_list_state(mut visit, kinds)
+    redirect_page(last_page_url(visit, state, tag_rows(state, kinds)?.len()))
+}
+
+/// The counts are never cached here, so "Refresh" only reloads the page.
+pub fn refresh_tags(visit: Visit) -> http.Response {
+    let back: str = if is_safe_target(visit.referer, visit.host) { visit.referer.clone() } else { "" }
+    redirect_page(if back.is_empty() { link_to(visit, "/tag/", []) } else { back })
+}
+
+/// Tags with their usage; the empty name stands for the bookmarks without tags.
+priv fn tag_rows(state: ListState, kinds: [FilterKind]) -> Vec<(str, u64)> needs { Store } fails { StoreError } {
+    let untagged: u64 = Store.untagged()?
+    let rows: Vec<(str, u64)> = if untagged == 0 { [] } else { [("", untagged)] }
+    rows.append_cloned([(name.clone(), count) for (name, count) in Store.tag_counts()? if !name.is_empty()])
+    filter_tags(mut rows, state.active, kinds)
+    match (state.sort, state.desc) {
+        (.Some(0), true) => rows.reverse(),
+        (.Some(1), false) => rows.sort_by({ a, b => a.1.cmp(b.1) }),
+        (.Some(1), true) => rows.sort_by({ a, b => b.1.cmp(a.1) }),
+        _ => {}
+    }
+    rows
+}
+
+priv fn tag_header(visit: Visit, state: ListState, column: u64) -> html.Html {
+    let (title, name) = TAG_COLUMNS[column]
+    let sorted: bool = state.sort == .Some(column.to_i64())
+    let next: ListState = state.clone()
+    next.sort = .Some(column.to_i64())
+    next.desc = sorted && !state.desc
+    let arrow: str = if state.desc { "fa-chevron-down" } else { "fa-chevron-up" }
+    html"""
+<th class="column-header col-$name">
+  <a href="${list_url(visit, .Tags, next, tag_filters())}" title="Sort by $title">$title
+    ${html.when(sorted) { html"<span class=\"fa $arrow\"></span>" }}</a>
+</th>
+"""
+}
+
+priv fn tag_row(visit: Visit, row: (str, u64), own: str, csrf: str) -> html.Html {
+    let (name, count) = row
+    let editable: bool = !visit.config.readonly && !name.is_empty()
+    let bookmarks: html.Html = if name.is_empty() {
+        html"<a href=\"${filtered_url(visit, "tags_number_equal", "0")}\">&lt;UNTAGGED&gt;</a>"
+    } else {
+        html"<a href=\"${filtered_url(visit, "tags_contain", name)}\">$name</a>"
+    }
+    let edit: str = link_to(visit, "/tag/edit/", [("id", name.clone()), ("url", own.clone())])
+    let delete = DeleteForm { action: link_to(visit, "/tag/delete/", []), id: name.clone(), back: own.clone(), csrf: csrf.clone() }
+    html"""
+<tr>
+  <td class="list-buttons-column">
+    ${html.when(editable) { html"""
+    <a class="icon" href="$edit" title="Edit Record"><span class="fa fa-pencil"></span></a>
+    ${delete_icon(delete)}
+    """ }}
+  </td>
+  <td class="col-name">$bookmarks</td>
+  <td class="col-usage_count">$count</td>
+</tr>
+"""
+}

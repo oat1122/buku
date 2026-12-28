@@ -1,0 +1,38 @@
+namespace bukuserver_blood
+
+test "the routes do not overlap" {
+    provide { FixedSettings(Config { reverse_proxy_path: "/buku", db_switch: .SameDir }) } {
+        let b: http.RouterBuilder = http.RouterBuilder.new()
+        api_routes(mut b)?
+        web_routes(mut b)?
+        let _ = http.RouterBuilder.compile(move b)?
+    }
+}
+
+/// Answers every matched request with the number of its route.
+priv layer RouteNumbers: http.App needs { Settings } {
+    fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
+        api_routes(mut b)?
+        web_routes(mut b)?
+    }
+    fn handle(mut req: http.Request) -> http.Response {
+        let id: u32 = route_of(req)
+        if id == http.NO_ROUTE { http.Response.status(404) } else { http.Response.text(200, "$id") }
+    }
+}
+
+test "the API also answers under the reverse proxy prefix" {
+    provide { FixedSettings(Config { reverse_proxy_path: "/buku", db_switch: .SameDir }), RouteNumbers } {
+        let requests: [(http.Method, str)] = [
+            (.Get, "/api/tags"), (.Delete, "/api/tags/x"), (.Get, "/api/bookmarks?order=id"), (.Post, "/api/bookmarks"),
+            (.Put, "/api/bookmarks/3"), (.Get, "/api/bookmarks/search?keywords=a"), (.Get, "/bookmarklet"), (.Get, "/api/current_db"),
+        ]
+        for (method, target) in requests {
+            let plain = http.call(method, target)
+            let proxied = http.call(method, "/buku$target")
+            assert plain.status == 200 && proxied.status == 200
+            assert body_of(proxied) == body_of(plain)
+        }
+        assert http.call(.Get, "/other/api/tags").status == 404
+    }
+}

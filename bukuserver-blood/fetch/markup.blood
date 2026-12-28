@@ -1,0 +1,147 @@
+namespace bukuserver_blood
+
+/// The attributes of a `<meta>` that describe a page; an absent name or property is empty.
+@derive(Eq, Show)
+pub struct MetaTag { name: str = "", property: str = "", content: str = "" }
+
+@derive(Eq, Show)
+pub struct Markup { title: str = "", metas: Vec<MetaTag> = [] }
+
+/// Finds the first `<title>` and every `<meta>`, reading malformed HTML the way browsers do.
+/// Comments, scripts and other raw text are skipped. Not a full parser: nesting is not tracked.
+pub fn scan_markup(page: str) -> Markup {
+    let text: str = page.replace("\r\n", "\n").replace("\r", "\n").replace("\0", "\u{fffd}")
+    let found: Markup = Markup {}
+    let titled: bool = false
+    let at: u64 = 0
+    while next_start_tag(text, mut at) is .Some(name) {
+        let tag: MetaTag = MetaTag {}
+        if !read_attributes(text, mut at, mut tag) { break }
+        match name {
+            "meta" => found.metas.push(tag),
+            "title" => {
+                let end: u64 = raw_text_end(text, at, name)
+                if !titled { found.title = html.decode_entities(text[at..end].clone()) }
+                titled = true
+                at = end
+            },
+            "script" | "style" | "textarea" | "xmp" | "iframe" | "noembed" | "noframes" => at = raw_text_end(text, at, name),
+            "plaintext" => break,
+            _ => (),
+        }
+    }
+    found
+}
+
+/// Moves `at` past the name of the next start tag and returns that name in lower case.
+priv fn next_start_tag(text: str, mut at: u64) -> Option<str> {
+    let size: u64 = text.len()
+    while at < size {
+        let open: u64 = find_or_end(text, "<", at)
+        at = open + 1
+        if at >= size { return .None }
+        let mark: u8 = text.byte(at)
+        if std.text.is_ascii_alpha(mark) {
+            let end: u64 = name_end(text, at)
+            let name: str = std.text.ascii_lower_str(text[at..end].clone())
+            at = end
+            return .Some(name)
+        }
+        if mark == '!' || mark == '?' || mark == '/' { at = skip_markup(text, at) }
+    }
+    .None
+}
+
+/// Skips the comment, declaration or end tag whose first byte after `<` is at `at`.
+priv fn skip_markup(text: str, at: u64) -> u64 {
+    if text[at..text.len()].starts_with("!--") { return comment_end(text, at + 3) }
+    if text.byte(at) == '/' && at + 1 < text.len() && std.text.is_ascii_alpha(text.byte(at + 1)) {
+        let end: u64 = name_end(text, at + 1)
+        let ignored: MetaTag = MetaTag {}
+        return if read_attributes(text, mut end, mut ignored) { end } else { text.len() }
+    }
+    std.num.min<u64>(find_or_end(text, ">", at) + 1, text.len())
+}
+
+/// Comments end at `-->` or `--!>`; `<!-->` and `<!--->` are complete.
+priv fn comment_end(text: str, from: u64) -> u64 {
+    let rest: view str = text[from..text.len()]
+    if rest.starts_with(">") { return from + 1 }
+    if rest.starts_with("->") { return from + 2 }
+    let at: u64 = from
+    loop {
+        let dashes: u64 = find_or_end(text, "--", at)
+        if dashes == text.len() { return dashes }
+        let after: view str = text[dashes + 2..text.len()]
+        if after.starts_with(">") { return dashes + 3 }
+        if after.starts_with("!>") { return dashes + 4 }
+        at = dashes + 1
+    }
+}
+
+/// Reads up to the closing `>` and moves `at` past it; `false` when the page ends first.
+/// Only the first of repeated attributes counts.
+priv fn read_attributes(text: str, mut at: u64, mut tag: MetaTag) -> bool {
+    let size: u64 = text.len()
+    let seen: Vec<str> = []
+    loop {
+        at = std.text.skip_bytes(text, at, { c => is_html_space(c) || c == '/' })
+        if at >= size { return false }
+        if text.byte(at) == '>' {
+            at += 1
+            return true
+        }
+        let start: u64 = at
+        at = std.text.skip_bytes(text, at + 1, { c => !is_html_space(c) && c != '/' && c != '>' && c != '=' })
+        let name: str = std.text.ascii_lower_str(text[start..at].clone())
+        let equals: u64 = std.text.skip_bytes(text, at, { c => is_html_space(c) })
+        let (from, to): (u64, u64) = (at, at)
+        if equals < size && text.byte(equals) == '=' {
+            at = std.text.skip_bytes(text, equals + 1, { c => is_html_space(c) })
+            if at >= size { return false }
+            let quote: u8 = text.byte(at)
+            if quote == '"' || quote == '\'' {
+                from = at + 1
+                to = std.text.skip_bytes(text, from, { c => c != quote })
+                if to >= size { return false }
+                at = to + 1
+            } else {
+                from = at
+                to = std.text.skip_bytes(text, at, { c => !is_html_space(c) && c != '>' })
+                at = to
+            }
+        }
+        if (name == "name" || name == "property" || name == "content") && !seen.contains(name) {
+            let value: str = html.decode_entities_in(text[from..to].clone(), .Attribute)
+            match name {
+                "name" => tag.name = value,
+                "property" => tag.property = value,
+                _ => tag.content = value,
+            }
+            seen.push(name)
+        }
+    }
+}
+
+/// Where the `</name` that ends a raw text element starts, or the end of the page.
+priv fn raw_text_end(text: str, from: u64, name: str) -> u64 {
+    let at: u64 = from
+    loop {
+        let close: u64 = std.text.find_fold_from(text, "</$name", at) catch { NotFound {} => return text.len() }
+        let after: u64 = close + 2 + name.len()
+        if after >= text.len() { return text.len() }
+        let next: u8 = text.byte(after)
+        if is_html_space(next) || next == '/' || next == '>' { return close }
+        at = after
+    }
+}
+
+priv fn name_end(text: str, at: u64) -> u64 {
+    std.text.skip_bytes(text, at, { c => !is_html_space(c) && c != '/' && c != '>' })
+}
+
+priv fn find_or_end(text: str, needle: str, from: u64) -> u64 {
+    text.find_from(needle, from) catch { NotFound {} => text.len() }
+}
+
+priv fn is_html_space(c: u8) -> bool { c == ' ' || c == '\n' || c == '\t' || c == 12 }

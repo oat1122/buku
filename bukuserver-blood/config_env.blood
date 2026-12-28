@@ -1,0 +1,108 @@
+namespace bukuserver_blood
+
+/// The settings in BUKUSERVER_*, with the same accepted values and defaults as bukuserver/server.py.
+/// Read them once before serving: a layer that worker threads share may not reach the environment.
+pub fn env_config(static_root: str) -> Config
+    needs { std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Stdio }
+    fails { std.os.Errno }
+{
+    Config {
+        db_file: db_path(env_text("BUKUSERVER_DB_FILE"), default_db_dir()),
+        per_page: env_per_page(),
+        secret_key: env_secret()?,
+        url_render_mode: match env_choice("BUKUSERVER_URL_RENDER_MODE") {
+            "NETLOC" => .Netloc,
+            "NETLOC_TAG" => .NetlocTag,
+            _ => .Full,
+        },
+        db_switch: match env_choice("BUKUSERVER_DB_FILE_SWITCH") {
+            "SAME_DIR" => .SameDir,
+            "SAME_DIR_EXISTING" => .SameDirExisting,
+            _ => .Disabled,
+        },
+        readonly: env_bool("BUKUSERVER_READONLY", false),
+        disable_favicon: env_bool("BUKUSERVER_DISABLE_FAVICON", true),
+        autofetch: env_bool("BUKUSERVER_AUTOFETCH", true),
+        fetch_by_ip: env_bool("BUKUSERVER_FETCH_BY_IP", false),
+        open_in_new_tab: env_bool("BUKUSERVER_OPEN_IN_NEW_TAB", false),
+        reverse_proxy_path: env_proxy_path(),
+        server_name: env_text("BUKUSERVER_SERVER_NAME"),
+        theme: env_theme(),
+        static_root: static_root.clone(),
+    }
+}
+
+/// Port of DB.path(): a name without a directory lives in the default directory and gets ".db".
+pub fn db_path(name: str, default_dir: str) -> str {
+    if name.is_empty() { return std.path.join(default_dir, "bookmarks.db") }
+    if name.contains("/") { return name.clone() }
+    std.path.join(default_dir, "$name.db")
+}
+
+/// Port of BukuDb.get_default_dbdir() for POSIX.
+pub fn default_db_dir() -> str needs { std.sys.Env, std.sys.Fs } {
+    let chosen: str = env_text("BUKU_DEFAULT_DBDIR")
+    if chosen.starts_with("/") { return std.path.normalize(chosen) }
+    if !chosen.is_empty() { return std.path.normalize(std.path.join(work_dir(), chosen)) }
+    let data_home: str = env_text("XDG_DATA_HOME")
+    if !data_home.is_empty() { return std.path.join(data_home, "buku") }
+    let home: str = env_text("HOME")
+    if !home.is_empty() { return std.path.join(home, ".local/share/buku") }
+    work_dir()
+}
+
+priv fn work_dir() -> str needs { std.sys.Fs } { std.sys.Fs.resolve(".") ?? "." }
+
+priv fn env_text(name: str) -> str needs { std.sys.Env } { std.sys.Env.var(name) ?? "" }
+
+priv fn env_choice(name: str) -> str needs { std.sys.Env } { env_text(name).upper().replace("-", "_") }
+
+priv fn env_bool(name: str, default: bool) -> bool needs { std.sys.Env } {
+    match env_text(name).lower() {
+        "true" | "1" => true,
+        "false" | "0" => false,
+        _ => default,
+    }
+}
+
+priv fn env_per_page() -> u64 needs { std.sys.Env, std.sys.Stdio } {
+    let text: str = env_text("BUKUSERVER_PER_PAGE").trim()
+    if text.is_empty() { return DEFAULT_PER_PAGE }
+    let number: i64 = std.num.parse_i64(text) catch {
+        _ => {
+            std.sys.Stdio.eprintln("Warning: BUKUSERVER_PER_PAGE is not a number, using $DEFAULT_PER_PAGE")
+            return DEFAULT_PER_PAGE
+        }
+    }
+    if number > 0 { number.to_u64() } else { DEFAULT_PER_PAGE }
+}
+
+priv fn env_secret() -> str needs { std.sys.Env, std.sys.Random } fails { std.os.Errno } {
+    let given: str = env_text("BUKUSERVER_SECRET_KEY")
+    if given.is_empty() { random_hex(24)? } else { given }
+}
+
+priv fn env_proxy_path() -> str needs { std.sys.Env, std.sys.Stdio } {
+    let prefix: str = env_text("BUKUSERVER_REVERSE_PROXY_PATH")
+    if prefix.is_empty() { return prefix }
+    if !prefix.starts_with("/") {
+        std.sys.Stdio.eprintln("Warning: reverse proxy path should include preceding slash")
+    }
+    if prefix.ends_with("/") {
+        std.sys.Stdio.eprintln("Warning: reverse proxy path should not include trailing slash")
+    }
+    prefix
+}
+
+priv fn env_theme() -> str needs { std.sys.Env } {
+    let theme: str = env_text("BUKUSERVER_THEME").lower()
+    if theme.is_empty() { "default" } else { theme }
+}
+
+/// `count` random bytes as lower-case hex.
+pub fn random_hex(count: u64) -> str needs { std.sys.Random } fails { std.os.Errno } {
+    let bytes: Vec<u8> = std.sys.Random.bytes(count)?
+    let text: str = ""
+    std.enc.push_hex(mut text, bytes, bytes.len())
+    text
+}

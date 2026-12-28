@@ -1,0 +1,97 @@
+namespace bukuserver_blood
+
+/// A change read from a request; `.None` when it would change nothing.
+priv fn read_change(body: Members, in_range: bool) -> Option<Change> fails { Refusal } {
+    let problems: Problems = Problems {}
+    let url: Option<str> = match body.field("url") {
+        .Missing => .None,
+        .Text(text) => .Some(text),
+        .Empty => .Some(""),
+        .Number { zero, .. } => if zero { .Some("") } else { fail Refusal.WrongShape },
+        .Unusable => fail Refusal.WrongShape,
+    }
+    if url == .Some("") { problems.add("url", "Field must be at least 1 character long.") }
+    let names: Option<Vec<str>> = body.texts("tags", true, mut problems)
+    if !problems.is_empty() { fail Refusal.Invalid(problems) }
+    let title: Option<str> = read_text(body.field("title"))?
+    let desc: Option<str> = read_text(body.field("description"))?
+    let tags: TagChange = match names {
+        .None => TagChange.Keep,
+        .Some(list) => if !in_range {
+            TagChange.Set(list)
+        } else if list.is_empty() {
+            TagChange.Keep
+        } else if body.flag("del_tags") {
+            TagChange.Remove(list)
+        } else {
+            TagChange.Append(list)
+        },
+    }
+    let change: Change = Change { url, title, desc, tags }
+    if change == (Change {}) && !body.flag("fetch") { return .None }
+    .Some(change)
+}
+
+priv fn read_text(field: Field) -> Option<str> fails { Refusal } {
+    match field {
+        .Missing => .None,
+        .Text(text) | .Number { text, .. } => .Some(text.clone()),
+        .Empty | .Unusable => fail Refusal.WrongShape,
+    }
+}
+
+pub fn edit_bookmark(id: i64, body: Members) -> http.Response
+    needs { Store, Fetch, Settings, std.tasks.Tasks }
+    fails { StoreError, Refusal }
+{
+    let read: Option<Change> = read_change(body, false)?
+    if Store.by_id(id)? is .None { return reply(.BookmarkNotFound) }
+    let .Some(change) = read else { return reply(.Success) }
+    reply_flag(update_bookmark(id, change, Settings.config().fetch_by_ip)?)
+}
+
+/// Edits several bookmarks from an object keyed by id. Nothing is changed unless every entry is
+/// valid, but the edits are applied one by one and stop at the first that fails.
+pub fn edit_range(first: i64, last: i64, req: http.Request) -> http.Response
+    needs { Store, Fetch, Settings, std.tasks.Tasks }
+    fails { StoreError, Refusal }
+{
+    if !is_range(first, last)? { return reply(.RangeNotValid) }
+    let body: Members = read_json(req)?
+    if !body.is_object() { fail Refusal.WrongShape }
+    let changes: Vec<(i64, Change)> = []
+    let problems: Problems = Problems {}
+    for id in first..=last {
+        let key: str = "$id"
+        let .Some(entry) = body.get(key) else {
+            problems.add_json(key, "\"Input required.\"")
+            continue
+        }
+        let read: Option<Change> = read_change(Members.of(entry)?, true) catch {
+            Refusal.Invalid(found) => {
+                problems.add_json(key, found.to_json())
+                continue
+            }
+            other => fail other,
+        }
+        if read is .Some(change) { changes.push((id, change)) }
+    }
+    if !problems.is_empty() { fail Refusal.Invalid(problems) }
+    let permit_ip: bool = Settings.config().fetch_by_ip
+    for item in changes {
+        if !update_bookmark(item.0, item.1, permit_ip)? { return reply(.Failure, [("index", "${item.0}")]) }
+    }
+    reply(.Success)
+}
+
+pub fn is_range(first: i64, last: i64) -> bool needs { Store } fails { StoreError } {
+    first >= 1 && first <= last && last <= Store.max_id()?
+}
+
+pub fn reorder_bookmarks(body: Members) -> http.Response needs { Store } fails { StoreError, Refusal } {
+    let problems: Problems = Problems {}
+    let order: Vec<str> = body.required_texts("order", false, mut problems)
+    if !problems.is_empty() { fail Refusal.Invalid(problems) }
+    Store.reorder(order)?
+    reply(.Success)
+}

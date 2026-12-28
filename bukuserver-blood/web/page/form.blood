@@ -1,0 +1,79 @@
+namespace bukuserver_blood
+
+pub const EXPIRED_FORM: str = "The form has expired, please try again."
+
+@derive(Copy, Eq, Show)
+pub enum FieldKind { Text, Address, Multiline }
+
+/// One labelled input of a record form.
+pub struct FormField {
+    name: str,
+    label: str,
+    value: str,
+    kind: FieldKind = .Text,
+    required: bool = false,
+    /// Sent empty although it is required.
+    missing: bool = false,
+}
+
+pub fn record_field(field: FormField) -> html.Html {
+    let classes: str = if field.missing { "form-control is-invalid" } else { "form-control" }
+    html"""
+<div class="form-group">
+  <label for="${field.name}" class="col-form-label">${field.label}
+    ${if field.required { html"<strong class=\"text-danger\">&#42;</strong>" } else { html"&nbsp;" }}
+  </label>
+  ${match field.kind {
+      .Multiline => html"<textarea class=\"$classes\" id=\"${field.name}\" name=\"${field.name}\">\n${field.value}</textarea>",
+      _ => html"""
+  <input class="$classes" id="${field.name}" name="${field.name}" type="${input_type(field.kind)}" value="${field.value}"
+         ${html.flag("required", field.required)}>
+""",
+  }}
+  ${html.when(field.missing) { html"<div class=\"invalid-feedback\">This field is required.</div>" }}
+</div>
+"""
+}
+
+priv fn input_type(kind: FieldKind) -> str { if kind == .Address { "url" } else { "text" } }
+
+/// "Save", further submit buttons as (name, label), and "Cancel".
+pub fn submit_row(buttons: [(str, str)], back: str) -> html.Html {
+    html"""
+<hr>
+<div class="form-group">
+  <div class="col-md-offset-2 col-md-10 submit-row">
+    <input type="submit" class="btn btn-primary" value="Save">
+    ${html.each([(name.clone(), label.clone()) for (name, label) in buttons], { button =>
+        html" <input name=\"${button.0}\" type=\"submit\" class=\"btn btn-secondary\" value=\"${button.1}\">"
+    })}
+    <a href="$back" class="btn btn-danger" role="button">Cancel</a>
+  </div>
+</div>
+"""
+}
+
+/// The tabs above a single record; `.None` as the address marks the current one.
+pub fn record_tabs(tabs: [(str, Option<str>)]) -> html.Html {
+    html"""
+<ul class="nav nav-tabs">
+  ${html.each([(label.clone(), url.clone()) for (label, url) in tabs], { tab => record_tab(tab.0, tab.1) })}
+</ul>
+"""
+}
+
+priv fn record_tab(label: str, url: Option<str>) -> html.Html {
+    match url {
+        .Some(target) => html"<li class=\"nav-item\"><a href=\"$target\" class=\"nav-link\">$label</a></li>",
+        .None => html"<li class=\"nav-item\"><a href=\"${dead_link()}\" class=\"nav-link active\">$label</a></li>",
+    }
+}
+
+pub fn modal_header(title: html.Html) -> html.Html {
+    html"""
+<div class="modal-header">
+  <h5 class="modal-title">$title</h5>
+  <button type="button" class="close" data-dismiss="modal" aria-label="Close"><span aria-hidden="true">&times;</span></button>
+</div>
+"""
+}

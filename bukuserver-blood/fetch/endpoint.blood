@@ -1,0 +1,56 @@
+namespace bukuserver_blood
+
+/// `POST /api/fetch_data`
+pub fn fetch_data_reply(form: Vec<(str, str)>) -> http.Response needs { Fetch, Settings } fails { Refusal } {
+    let page: Page = fetch_asked(form)?
+    reply(.Success, [
+        ("url", json_text(page.url)),
+        ("title", json_text(page.title)),
+        ("desc", json_text(page.desc)),
+        ("keywords", json_text(page.keywords)),
+        ("mime", "${page.mime}"),
+        ("bad", "${page.bad}"),
+        ("fetch_status", if page.status is .Some(status) { "$status" } else { "null" }),
+    ])
+}
+
+/// `POST /api/network_handle`; the names are those of handle_network() in bukuserver/api.py.
+pub fn network_handle_reply(form: Vec<(str, str)>) -> http.Response needs { Fetch, Settings } fails { Refusal } {
+    let page: Page = fetch_asked(form)?
+    reply(.Success, [
+        ("title", json_text(page.title)),
+        ("description", json_text(page.desc)),
+        ("tags", json_text(page.keywords)),
+        ("recognized mime", if page.mime { "1" } else { "0" }),
+        ("bad url", if page.bad { "1" } else { "0" }),
+    ])
+}
+
+/// `POST /api/bookmarks/refresh` and `POST /api/bookmarks/<id>/refresh`; id 0 means all, as in Python.
+/// Like bukuserver, this fetches bare IP hosts whatever BUKUSERVER_FETCH_BY_IP says.
+pub fn refresh_reply(id: Option<i64>, form: Vec<(str, str)>) -> http.Response
+    needs { Store, Fetch, std.tasks.Tasks }
+    fails { StoreError }
+{
+    let ids: Vec<i64> = if id is .Some(number) && number != 0 { [number] } else { [] }
+    for number in ids {
+        if Store.by_id(number)? is .None { return reply(.BookmarkNotFound) }
+    }
+    reply_flag(refresh_bookmarks(ids, thread_count(form), true)?)
+}
+
+priv fn fetch_asked(form: Vec<(str, str)>) -> Page needs { Fetch, Settings } fails { Refusal } {
+    let url: str = first_of(form, "url") ?? ""
+    if trim_text(url).is_empty() {
+        let problems: Problems = Problems {}
+        problems.add("url", REQUIRED)
+        fail Refusal.Invalid(problems)
+    }
+    Fetch.page(url, FetchOptions { permit_ip: Settings.config().fetch_by_ip })
+}
+
+/// 4 when absent or not a number; a negative count starts no thread.
+priv fn thread_count(form: Vec<(str, str)>) -> u64 {
+    let count: i64 = std.num.parse_i64(trim_text(first_of(form, "threads") ?? "")) catch { std.Malformed { .. } | std.Overflow { .. } => return 4 }
+    std.num.max<i64>(count, 0).to_u64()
+}

@@ -1,0 +1,54 @@
+namespace bukuserver_blood
+
+/// Arguments of BukuDb.add_rec() that the server uses.
+@derive(Eq, Show)
+pub struct NewBookmark {
+    url: str,
+    title: Option<str> = .None,
+    tags: Vec<str> = [],
+    desc: Option<str> = .None,
+    fetch: bool = true,
+}
+
+/// Returns the new id, or `.None` when the URL is empty or already bookmarked.
+/// With `fetch`, the page fills in a missing title and description and adds its keywords as tags.
+pub fn add_bookmark(added: NewBookmark, permit_ip: bool) -> Option<i64>
+    needs { Store, Fetch }
+    fails { StoreError }
+{
+    if added.url.is_empty() || Store.id_of(added.url)? is .Some(_) { return .None }
+    let page: Page = if added.fetch { Fetch.page(added.url, FetchOptions { permit_ip }) } else { Page { url: added.url.clone() } }
+    let names: Vec<str> = added.tags.clone()
+    for name in page.keywords.split(",") { names.push(name.clone()) }
+    let id: i64 = Store.insert(
+        added.url,
+        added.title.clone() ?? page.title.clone(),
+        names,
+        added.desc.clone() ?? page.desc.clone(),
+    ) catch {
+        StoreError.Duplicate => return .None,
+        err => fail err,
+    }
+    .Some(id)
+}
+
+/// Port of BukuDb.update_rec() for one id. A new URL without a title takes its title from the page,
+/// and a change without any field refreshes the bookmark from its page.
+/// Returns `false` when nothing was updated: unknown id or duplicate URL.
+pub fn update_bookmark(id: i64, change: Change, permit_ip: bool) -> bool
+    needs { Store, Fetch, std.tasks.Tasks }
+    fails { StoreError }
+{
+    // The reference forgets `permit_ip` here, as it does for POST .../refresh.
+    if change == (Change {}) { return refresh_bookmarks([id], 1, true)? }
+    let full: Change = change.clone()
+    if change.url is .Some(url) && change.title is .None {
+        let page: Page = Fetch.page(url, FetchOptions { permit_ip })
+        full.title = .Some(page.title.clone())
+        if !page.desc.is_empty() && (change.desc.clone() ?? "").is_empty() { full.desc = .Some(page.desc.clone()) }
+    }
+    Store.update(id, full) catch {
+        StoreError.Duplicate => false,
+        err => fail err,
+    }
+}

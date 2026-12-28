@@ -1,0 +1,37 @@
+namespace bukuserver_blood
+
+pub fn show_bookmark(id: i64) -> http.Response needs { Replies } fails { StoreError } {
+    if Replies.one(id)? is .Some(body) { json_response(200u16, body) } else { reply(.BookmarkNotFound) }
+}
+
+pub fn list_bookmarks(query: [u8]) -> http.Response needs { Replies } fails { StoreError } {
+    if query.len() == 0 { return json_response(200u16, Replies.list()?) }
+    let order: Vec<str> = values_of(read_pairs(query), "order")
+    json_response(200u16, if order.is_empty() { Replies.list()? } else { Replies.ordered(order)? })
+}
+
+pub fn show_range(first: i64, last: i64) -> http.Response needs { Replies } fails { StoreError } {
+    if Replies.range(first, last)? is .Some(body) { json_response(200u16, body) } else { reply(.RangeNotValid) }
+}
+
+pub fn search_bookmarks(query: [u8]) -> http.Response needs { Replies } fails { StoreError, Refusal } {
+    json_response(200u16, Replies.found(read_search(read_pairs(query))?)?)
+}
+
+/// ApiBookmarkSearchForm of bukuserver/forms.py.
+pub fn read_search(pairs: Vec<(str, str)>) -> SearchQuery fails { Refusal } {
+    let keywords: Vec<str> = values_of(pairs, "keywords")
+    if keywords.is_empty() {
+        let problems: Problems = Problems {}
+        problems.add("keywords", REQUIRED)
+        fail Refusal.Invalid(problems)
+    }
+    SearchQuery {
+        keywords,
+        all_keywords: flag_of(pairs, "all_keywords"),
+        deep: flag_of(pairs, "deep"),
+        regex: flag_of(pairs, "regex"),
+        markers: flag_of(pairs, "markers"),
+        order: values_of(pairs, "order"),
+    }
+}

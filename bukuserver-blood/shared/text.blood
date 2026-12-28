@@ -1,0 +1,49 @@
+namespace bukuserver_blood
+
+/// Python's str.strip(), which also removes Unicode spaces and U+001C..U+001F.
+pub fn trim_text(text: str) -> str {
+    let start: u64 = text.len()
+    let stop: u64 = 0
+    let at: u64 = 0
+    for c in text.chars() {
+        let next: u64 = at + std.text.from_scalar(c).len()
+        if !is_space(c) {
+            if start > at { start = at }
+            stop = next
+        }
+        at = next
+    }
+    if start >= stop { return "" }
+    text[start..stop].clone()
+}
+
+priv fn is_space(c: std.text.Char) -> bool {
+    std.text.is_whitespace(c) || (c >= 0x1cu32 && c <= 0x1fu32)
+}
+
+/// Python's str.lower(): unlike `.lower()`, "İ" becomes two characters and a "Σ" that ends a word becomes "ς".
+pub fn lower_text(text: str) -> str {
+    if !text.contains("\u{130}") && !text.contains("\u{3a3}") { return text.lower() }
+    let chars: Vec<std.text.Char> = []
+    for c in text.chars() { chars.push(c) }
+    let out: str = ""
+    for i in 0..chars.len() {
+        let c: std.text.Char = chars[i]
+        if c == 0x130u32 {
+            out.push("i\u{307}")
+        } else if c == 0x3a3u32 && ends_word(chars, i) {
+            out.push("\u{3c2}")
+        } else {
+            out.push_char(std.text.lower_char(c))
+        }
+    }
+    out
+}
+
+priv fn ends_word(chars: Vec<std.text.Char>, at: u64) -> bool {
+    at > 0 && is_cased(chars[at - 1]) && (at + 1 == chars.len() || !is_cased(chars[at + 1]))
+}
+
+priv fn is_cased(c: std.text.Char) -> bool {
+    std.text.lower_char(c) != c || std.text.upper_char(c) != c
+}

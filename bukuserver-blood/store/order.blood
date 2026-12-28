@@ -1,0 +1,121 @@
+namespace bukuserver_blood
+
+@derive(Eq, Show)
+priv enum OrderField { Id, Url, Title, Desc, Tags, Netloc, HasTag(str) }
+
+@derive(Eq, Show)
+pub struct OrderKey { priv field: OrderField, priv descending: bool }
+
+/// Port of BukuDb._ordering(): unknown names are dropped, and no valid name means "+id".
+pub fn order_keys(fields: Vec<str>) -> Vec<OrderKey> {
+    let keys: Vec<OrderKey> = []
+    for text in fields {
+        if field_of(text) is .Some(field) { keys.push(OrderKey { field, descending: text.starts_with("-") }) }
+    }
+    if keys.is_empty() { keys.push(OrderKey { field: .Id, descending: false }) }
+    keys
+}
+
+priv fn field_of(text: str) -> Option<OrderField> {
+    let name: str = text.clone()
+    if name.starts_with("+") || name.starts_with("-") { name = name[1..name.len()].clone() }
+    let is_tag: bool = name.starts_with("#")
+    let has_tag_form: bool = is_tag && name.len() > 1 && !name.contains(",")
+    if is_tag { name = name[1..name.len()].clone() }
+    let first: u64 = std.text.skip_bytes(name, 0, { c => c == ' ' })
+    name = lower_text(trim_end(name[first..name.len()]))
+    if is_tag { return if has_tag_form { .Some(.HasTag(name)) } else { .None } }
+    if name == "id" || name == "index" { return .Some(.Id) }
+    if name == "url" || name == "uri" { return .Some(.Url) }
+    if name == "title" || name == "metadata" { return .Some(.Title) }
+    if name == "desc" || name == "description" { return .Some(.Desc) }
+    if name == "tags" { return .Some(.Tags) }
+    if name == "netloc" { return .Some(.Netloc) }
+    .None
+}
+
+priv fn trim_end(text: str) -> str {
+    let marked: str = "|$text"
+    let trimmed: str = trim_text(marked)
+    trimmed[1..trimmed.len()].clone()
+}
+
+/// The places of the rows when sorted by one column, equal values sharing a place. Each column is sorted on first use.
+pub struct ColumnRanks { priv columns: Vec<(OrderField, Vec<u64>)> = [] }
+
+/// Positions in `rows` in the order of BukuDb._order(). Rows are in id order; equal keys keep it.
+/// `ranks` must have been used with these rows only.
+pub fn ordered_positions(rows: Vec<Record>, keys: Vec<OrderKey>, mut ranks: ColumnRanks) -> Vec<u64> {
+    let positions: Vec<u64> = every_position(rows)
+    if keys[0].field == .Id {
+        if keys[0].descending { positions.reverse() }
+        return positions
+    }
+    let columns: Vec<Vec<u64>> = [ranks.of(rows, key.field) for key in keys]
+    positions.sort_by { (a: u64, b: u64) -> Ordering => compare_rows(columns, keys, a, b) }
+    positions
+}
+
+priv fn every_position(rows: Vec<Record>) -> Vec<u64> {
+    let positions: Vec<u64> = Vec.with_capacity(rows.len())
+    for at in 0..rows.len() { positions.push(at) }
+    positions
+}
+
+priv fn compare_rows(columns: Vec<Vec<u64>>, keys: Vec<OrderKey>, a: u64, b: u64) -> Ordering {
+    for i in 0..keys.len() {
+        let order: Ordering = columns[i][a].cmp(columns[i][b])
+        if !(order is .Equal) { return if keys[i].descending { order.reverse() } else { order } }
+    }
+    .Equal
+}
+
+priv fn ColumnRanks.of(mut ranks: ColumnRanks, rows: Vec<Record>, field: OrderField) -> Vec<u64> {
+    if field == .Id { return every_position(rows) }
+    if field is .HasTag(tag) { return [if has_tag_like(row, tag) { 1 } else { 0 } for row in rows] }
+    for i in 0..ranks.columns.len() {
+        if ranks.columns[i].0 == field { return ranks.columns[i].1.clone() }
+    }
+    let places: Vec<u64> = text_places([key_text(row, field) for row in rows])
+    ranks.columns.push((field.clone(), places.clone()))
+    places
+}
+
+/// SQLite's `tags LIKE '%,<tag>,%'`.
+priv fn has_tag_like(row: Record, tag: str) -> bool {
+    if tag.contains("%") || tag.contains("_") { is_like(row.tags, "%,$tag,%") } else { has_ascii_folded(row.tags, ",$tag,") }
+}
+
+priv fn text_places(texts: Vec<Option<str>>) -> Vec<u64> {
+    let positions: Vec<u64> = [at for at in 0..texts.len()]
+    positions.sort_by { (a: u64, b: u64) -> Ordering => compare_texts(texts[a], texts[b]) }
+    let places: Vec<u64> = [0 for _ in 0..texts.len()]
+    let place: u64 = 0
+    for i in 1..positions.len() {
+        if !(compare_texts(texts[positions[i - 1]], texts[positions[i]]) is .Equal) { place += 1 }
+        places[positions[i]] = place
+    }
+    places
+}
+
+/// SQLite sorts NULL before any text.
+priv fn compare_texts(a: Option<str>, b: Option<str>) -> Ordering {
+    match (a, b) {
+        (.Some(x), .Some(y)) => std.text.cmp(x, y),
+        (.Some(_), .None) => .Greater,
+        (.None, .Some(_)) => .Less,
+        (.None, .None) => .Equal,
+    }
+}
+
+/// LOWER() in SQLite changes ASCII letters only.
+priv fn key_text(row: Record, field: OrderField) -> Option<str> {
+    match field {
+        .Url => .Some(std.text.ascii_lower_str(row.url)),
+        .Title => match row.title { .Some(title) => .Some(std.text.ascii_lower_str(title)), .None => .None },
+        .Desc => .Some(std.text.ascii_lower_str(row.desc)),
+        .Tags => .Some(std.text.ascii_lower_str(row.tags)),
+        .Netloc => match netloc_of(row.url) { .Some(host) => .Some(std.text.ascii_lower_str(host)), .None => .None },
+        .Id | .HasTag(_) => .None,
+    }
+}

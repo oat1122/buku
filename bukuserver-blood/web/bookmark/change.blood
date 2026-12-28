@@ -1,0 +1,98 @@
+namespace bukuserver_blood
+
+pub fn open_new_form(mut visit: Visit) -> http.Response needs { std.sys.Random } fails { std.os.Errno } {
+    if visit.config.readonly { return redirect_page(return_url(visit, "/bookmark/")) }
+    let fetch: str = arg(visit, "fetch")
+    let draft = BookmarkDraft {
+        link: arg(visit, "link"), title: arg(visit, "title"), tags: arg(visit, "tags"), desc: arg(visit, "description"),
+        fetch: if fetch.is_empty() { visit.config.autofetch } else { fetch != "False" },
+    }
+    bookmark_form(mut visit, .Create, draft, 200)?
+}
+
+pub fn submit_new_form(mut visit: Visit) -> http.Response
+    needs { Store, Fetch, std.sys.Random }
+    fails { StoreError, std.os.Errno }
+{
+    let draft: BookmarkDraft = sent_draft(visit)
+    if form_problem(visit, draft) is .Some(problem) {
+        add_flash(mut visit.session, .Error, "Failed to create record.${problem.text}")
+        return bookmark_form(mut visit, .Create, draft, problem.status)?
+    }
+    let added = NewBookmark {
+        url: draft.link.clone(), title: filled(draft.title), tags: normal_tags(split_tags(draft.tags)), desc: filled(draft.desc),
+        fetch: draft.fetch,
+    }
+    let .Some(id) = add_bookmark(added, visit.config.fetch_by_ip)? else {
+        add_flash(mut visit.session, .Error, "Failed to create record. Duplicate URL")
+        return bookmark_form(mut visit, .Create, draft, 200)?
+    }
+    after_save(mut visit, id, RECORD_CREATED)
+}
+
+pub fn open_edit_form(mut visit: Visit) -> http.Response
+    needs { Store, std.sys.Random }
+    fails { StoreError, std.os.Errno }
+{
+    if visit.config.readonly { return redirect_page(return_url(visit, "/bookmark/")) }
+    let .Some(row) = bookmark_of(arg(visit, "id"))? else { return missing_record(mut visit, "/bookmark/") }
+    let draft = BookmarkDraft {
+        link: row.url.clone(), title: row.title.clone() ?? "", tags: std.text.join(split_tags(row.tags), ", "),
+        desc: row.desc.clone(), fetch: false,
+    }
+    bookmark_form(mut visit, .Edit { id: row.id }, draft, 200)?
+}
+
+pub fn submit_edit_form(mut visit: Visit) -> http.Response
+    needs { Store, Fetch, std.sys.Random, std.tasks.Tasks }
+    fails { StoreError, std.os.Errno }
+{
+    let .Some(row) = bookmark_of(arg(visit, "id"))? else { return missing_record(mut visit, "/bookmark/") }
+    let draft: BookmarkDraft = sent_draft(visit)
+    let target: FormTarget = .Edit { id: row.id }
+    if form_problem(visit, draft) is .Some(problem) {
+        add_flash(mut visit.session, .Error, "Failed to save record.${problem.text}")
+        return bookmark_form(mut visit, target, draft, problem.status)?
+    }
+    let change = Change {
+        url: .Some(draft.link.clone()), title: .Some(draft.title.clone()), desc: .Some(draft.desc.clone()),
+        tags: .Set(normal_tags(split_tags(draft.tags))),
+    }
+    if !update_bookmark(row.id, change, visit.config.fetch_by_ip)? {
+        add_flash(mut visit.session, .Error, "Failed to update record. Duplicate URL")
+        return bookmark_form(mut visit, target, draft, 200)?
+    }
+    after_save(mut visit, row.id, RECORD_SAVED)
+}
+
+pub fn submit_delete(mut visit: Visit) -> http.Response needs { Store } fails { StoreError } {
+    let id: i64 = parse_number(field(visit, "id")) ?? 0
+    if id > 0 && Store.delete([id])? > 0 {
+        add_flash(mut visit.session, .Success, "Record was successfully deleted.")
+    } else {
+        add_flash(mut visit.session, .Error, "Record does not exist.")
+    }
+    redirect_page(return_url(visit, "/bookmark/"))
+}
+
+priv struct FormProblem { text: str, status: u16 }
+
+priv fn form_problem(visit: Visit, draft: BookmarkDraft) -> Option<FormProblem> {
+    if !csrf_matches(visit.session, field(visit, "csrf_token")) { return .Some(FormProblem { text: " $EXPIRED_FORM", status: 400 }) }
+    if draft.link.trim().is_empty() { return .Some(FormProblem { text: "", status: 200 }) }
+    .None
+}
+
+priv fn filled(text: str) -> Option<str> { if text.trim().is_empty() { .None } else { .Some(text.clone()) } }
+
+priv fn after_save(mut visit: Visit, id: i64, message: str) -> http.Response {
+    add_flash(mut visit.session, .Success, message)
+    visit.session.saved = id
+    let back: str = return_url(visit, "/bookmark/")
+    if was_pressed(visit, "_add_another") { return redirect_page(record_form_url(visit, .Create, back)) }
+    if was_pressed(visit, "_continue_editing") { return redirect_page(record_form_url(visit, .Edit { id }, back)) }
+    redirect_page(back)
+}
+
+/// Whether a form was sent with this submit button.
+pub fn was_pressed(visit: Visit, button: str) -> bool { http.Form.get_cloned(visit.form, button) is .Some(_) }

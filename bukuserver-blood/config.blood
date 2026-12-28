@@ -1,0 +1,38 @@
+namespace bukuserver_blood
+
+pub const DEFAULT_PER_PAGE: u64 = 10
+
+@derive(Copy, Eq, Show)
+pub enum UrlRenderMode { Full, Netloc, NetlocTag }
+
+@derive(Copy, Eq, Show)
+pub enum DbSwitchMode { Disabled, SameDir, SameDirExisting }
+
+/// The BUKUSERVER_* variables; see bukuserver/README.md.
+@derive(Eq, Show)
+pub struct Config {
+    db_file: str = "",
+    per_page: u64 = DEFAULT_PER_PAGE,
+    /// Signs cookies; a random one is made at start when the variable is empty.
+    secret_key: str = "",
+    url_render_mode: UrlRenderMode = .Full,
+    db_switch: DbSwitchMode = .Disabled,
+    readonly: bool = false,
+    disable_favicon: bool = true,
+    autofetch: bool = true,
+    fetch_by_ip: bool = false,
+    open_in_new_tab: bool = false,
+    reverse_proxy_path: str = "",
+    server_name: str = "",
+    theme: str = "default",
+    /// The checkout that holds bukuserver/static and bukuserver-blood/static.
+    static_root: str = ".",
+}
+
+pub shareable service Settings {
+    fn config() -> Config
+}
+
+pub layer FixedSettings(fixed: Config): Settings {
+    fn config() -> Config { fixed.clone() }
+}

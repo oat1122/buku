@@ -1,0 +1,118 @@
+namespace bukuserver_blood
+
+pub struct BookmarkDraft { link: str, title: str, tags: str, desc: str, fetch: bool }
+
+@derive(Copy, Eq, Show)
+pub enum FormTarget { Create, Edit { id: i64 } }
+
+pub fn sent_draft(visit: Visit) -> BookmarkDraft {
+    BookmarkDraft {
+        link: field(visit, "link"),
+        title: field(visit, "title"),
+        tags: field(visit, "tags"),
+        desc: field(visit, "description"),
+        fetch: !(field(visit, "fetch").is_empty() || field(visit, "fetch") == "False"),
+    }
+}
+
+/// The form for a new or changed bookmark. A rejected form comes back with what was typed.
+pub fn bookmark_form(mut visit: Visit, target: FormTarget, draft: BookmarkDraft, status: u16) -> http.Response
+    needs { std.sys.Random }
+    fails { std.os.Errno }
+{
+    let csrf: str = csrf_token(mut visit.session)?
+    let inputs: html.Html = html"""
+<input name="csrf_token" type="hidden" value="$csrf">
+${html.each(draft_fields(draft, !visit.form.is_empty()), { input => record_field(input) })}
+"""
+    if !arg(visit, "modal").is_empty() { return modal_form(visit, target, draft, inputs) }
+    let back: str = return_url(visit, "/bookmark/")
+    let buttons: Vec<(str, str)> = [("_add_another", "Save and Add Another"), ("_continue_editing", "Save and Continue Editing")]
+    let body: html.Html = html"""
+${bookmark_form_tabs(visit, target, back)}
+<form action="" method="POST" role="form" class="admin-form">
+  <fieldset>
+    $inputs
+    ${html.when(target == .Create) { fetch_checkbox(draft.fetch, "form-group") }}
+    ${submit_row(buttons, back)}
+  </fieldset>
+</form>
+${if target is .Edit { id } { delete_form(visit, id, back, csrf) } else { html.Html.empty() }}
+"""
+    let scripts: Vec<str> = ["admin/admin/js/form.js?v=1.0.1", "bukuserver/js/bookmark.js", "pages/form.js"]
+    let styles: Vec<str> = [BOOKMARK_STYLE.clone()]
+    styles.append_cloned(SELECT2_STYLES.to_vec())
+    show_page(mut visit, WebPage { tab: .Bookmarks, body, styles, scripts, keeps_popup: true, status })
+}
+
+priv fn draft_fields(draft: BookmarkDraft, was_sent: bool) -> Vec<FormField> {
+    [
+        FormField {
+            name: "link", label: "URL", value: draft.link.clone(), kind: .Address, required: true,
+            missing: was_sent && draft.link.trim().is_empty(),
+        },
+        FormField { name: "title", label: "Title", value: draft.title.clone() },
+        FormField { name: "tags", label: "Tags", value: draft.tags.clone() },
+        FormField { name: "description", label: "Description", value: draft.desc.clone(), kind: .Multiline },
+    ]
+}
+
+/// The same form for the modal window of the list, which posts to the full page.
+priv fn modal_form(visit: Visit, target: FormTarget, draft: BookmarkDraft, inputs: html.Html) -> http.Response {
+    let back: str = return_url(visit, "/bookmark/")
+    let title: str = if target is .Edit { id } { "Edit Record #$id" } else { "Create New Record" }
+    http.Response.html(200, html"""
+${modal_header(html"$title")}
+<form action="${record_form_url(visit, target, back)}" method="POST" role="form" class="admin-form">
+  <fieldset>
+    <div class="modal-body">$inputs</div>
+    <div class="modal-footer">
+      ${html.when(target == .Create) { fetch_checkbox(draft.fetch, "form-group mb-0 flex-grow-1") }}
+      <input type="submit" class="btn btn-primary" value="Save">
+      <a href="$back" class="btn btn-danger" role="button" data-dismiss="modal">Cancel</a>
+    </div>
+  </fieldset>
+</form>
+<script>window.faForm.applyGlobalStyles(document.getElementsByClassName('modal-content'));</script>
+${script(visit, "bukuserver/js/bookmark.js")}
+${script(visit, "pages/form.js")}
+""")
+}
+
+pub fn record_form_url(visit: Visit, target: FormTarget, back: str) -> str {
+    match target {
+        .Create => link_to(visit, "/bookmark/new/", [("url", back.clone())]),
+        .Edit { id } => link_to(visit, "/bookmark/edit/", [("id", "$id"), ("url", back.clone())]),
+    }
+}
+
+priv fn fetch_checkbox(checked: bool, classes: str) -> html.Html {
+    html"""
+<div class="$classes" title="Collect missing data (+extra tags) by fetching &amp; parsing the webpage">
+  <label class="control-label mb-0">Fetch &nbsp; </label>
+  <input type="checkbox" name="fetch" ${html.flag("checked", checked)}>
+</div>
+"""
+}
+
+priv fn bookmark_form_tabs(visit: Visit, target: FormTarget, back: str) -> html.Html {
+    let list: (str, Option<str>) = ("List", .Some(back.clone()))
+    match target {
+        .Create => record_tabs([list, ("Create", .None)]),
+        .Edit { id } => record_tabs([
+            list, ("Create", .Some(record_form_url(visit, .Create, back))), ("Edit", .None),
+            ("Details", .Some(link_to(visit, "/bookmark/details/", [("id", "$id"), ("url", back.clone())]))),
+        ]),
+    }
+}
+
+priv fn delete_form(visit: Visit, id: i64, back: str, csrf: str) -> html.Html {
+    html"""
+<form method="POST" action="${link_to(visit, "/bookmark/delete/", [])}" class="delete-form d-inline-block float-right">
+  <input type="hidden" name="csrf_token" value="$csrf">
+  <input type="hidden" name="id" value="$id">
+  <input type="hidden" name="url" value="$back">
+  <button class="btn btn-warning" onclick="return faHelpers.safeConfirm('Are you sure you want to delete this record?');">Delete</button>
+</form>
+"""
+}

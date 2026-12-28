@@ -1,0 +1,35 @@
+namespace bukuserver_blood
+
+/// A keyword used as a regular expression, matched like re.search(..., re.IGNORECASE).
+/// Lookaround and backreferences need the slower engine.
+pub enum Pattern { Plain(regex.Matcher), Backtracking(regex.PcreMatcher) }
+
+/// `.None` for a malformed expression, which the reference answers with no results.
+pub fn compile_pattern(text: str, tables: regex.Unicode) -> Option<Pattern> fails { StoreError } {
+    let .Some(plain) = from_python(text, .Automaton)? else { return .None }
+    if !plain.needs_backtracking {
+        let options = regex.CompileOptions { budget: .Runtime }
+        let compiled = try regex.Matcher.compile_with_unicode("(?i)${plain.text}", tables, options)
+        if compiled is .Ok(matcher) { return .Some(.Plain(move matcher)) }
+    }
+    let .Some(other) = from_python(text, .Backtracking)? else { return .None }
+    let matcher = regex.compile_pcre_with(other.text, regex.PcreOptions { case_insensitive: true, need_captures: false }) catch {
+        refused => {
+            if is_limit(refused.why) { fail StoreError.BadPattern { pattern: text.clone() } }
+            return .None
+        }
+    }
+    .Some(.Backtracking(move matcher))
+}
+
+/// The engine's own limits, as opposed to mistakes in the expression.
+priv fn is_limit(why: str) -> bool {
+    why.contains("not supported") || why.contains("budget") || why.contains("too ") || why.contains("at most")
+}
+
+pub fn Pattern.matches(pattern: Pattern, text: str) -> bool {
+    match pattern {
+        .Plain(matcher) => regex.is_match(matcher, text),
+        .Backtracking(matcher) => matcher.is_match(text),
+    }
+}

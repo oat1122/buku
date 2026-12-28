@@ -1,0 +1,83 @@
+namespace bukuserver_blood
+
+/// What urllib.parse.urlsplit() returns.
+@derive(Eq, Show)
+pub struct UrlParts { scheme: str, netloc: str, path: str, query: str, fragment: str }
+
+/// Port of urlsplit(); `.None` where Python raises ValueError.
+pub fn split_url(text: str) -> Option<UrlParts> {
+    let rest: str = clean_url(text)
+    let scheme: str = ""
+    let colon: u64 = rest.find(":") ?? 0
+    if colon > 0 && is_scheme(rest[0..colon]) {
+        let name: str = rest[0..colon].clone()
+        scheme = std.text.ascii_lower_str(name)
+        rest = rest[colon + 1..rest.len()].clone()
+    }
+    let netloc: str = ""
+    if rest.starts_with("//") {
+        let stop: u64 = std.text.skip_bytes(rest, 2, { c => c != '/' && c != '?' && c != '#' })
+        netloc = rest[2..stop].clone()
+        rest = rest[stop..rest.len()].clone()
+        if !has_valid_brackets(netloc) || has_disguised_mark(netloc) { return .None }
+    }
+    let (before, fragment) = cut_at(rest, "#")
+    let (path, query) = cut_at(before, "?")
+    .Some(UrlParts { scheme, netloc, path, query, fragment })
+}
+
+/// Port of buku.get_netloc(): also understands URLs without a scheme, such as "example.com/a".
+pub fn netloc_of(url: str) -> Option<str> {
+    let .Some(parts) = split_url(url) else { return .None }
+    if !parts.netloc.is_empty() { return .Some(parts.netloc.clone()) }
+    if !parts.scheme.is_empty() && !starts_with_port(parts.path) { return .None }
+    let .Some(again) = split_url("//$url") else { return .None }
+    if again.netloc.is_empty() { .None } else { .Some(again.netloc.clone()) }
+}
+
+priv fn clean_url(text: str) -> str {
+    let start: u64 = std.text.skip_bytes(text, 0, { c => c <= ' ' })
+    text[start..text.len()].clone().replace("\t", "").replace("\r", "").replace("\n", "")
+}
+
+priv fn is_scheme(name: str) -> bool {
+    if !std.text.is_ascii_alpha(name.byte(0)) { return false }
+    std.text.skip_bytes(name, 0, { c => std.text.is_ascii_alnum(c) || c == '+' || c == '-' || c == '.' }) == name.len()
+}
+
+priv fn cut_at(text: str, mark: str) -> (str, str) {
+    let at: u64 = text.find(mark) catch { NotFound => return (text.clone(), "") }
+    (text[0..at].clone(), text[at + 1..text.len()].clone())
+}
+
+/// "8080" or "8080/path": what follows the host in "localhost:8080/path".
+priv fn starts_with_port(path: str) -> bool {
+    let stop: u64 = std.text.skip_bytes(path, 0, { c => c >= '0' && c <= '9' })
+    stop > 0 && (stop == path.len() || path.byte(stop) == '/')
+}
+
+/// Characters that Unicode normalization (NFKC) turns into text with "/", "?", "#", "@" or ":".
+priv const DISGUISED_MARKS: str = "⁇⁈⁉℀℁℅℆⩴︓︖﹕﹖﹟﹫＃／：？＠";
+
+priv fn has_disguised_mark(netloc: str) -> bool {
+    if netloc.is_ascii() { return false }
+    for c in netloc.chars() {
+        for mark in DISGUISED_MARKS.chars() { if c == mark { return true } }
+    }
+    false
+}
+
+priv fn has_valid_brackets(netloc: str) -> bool {
+    if !netloc.contains("[") && !netloc.contains("]") { return true }
+    let at: u64 = netloc.rfind("@") catch { NotFound => return is_bracketed_host(netloc) }
+    is_bracketed_host(netloc[at + 1..netloc.len()])
+}
+
+priv fn is_bracketed_host(host: str) -> bool {
+    if !host.starts_with("[") { return false }
+    let stop: u64 = host.find("]") catch { NotFound => return false }
+    let port: str = host[stop + 1..host.len()].clone()
+    if !port.is_empty() && !port.starts_with(":") { return false }
+    let _ = std.sys.Ipv6Addr.parse(host[1..stop]) catch { std.Malformed { .. } => return false }
+    true
+}

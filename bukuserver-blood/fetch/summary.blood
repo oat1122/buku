@@ -1,0 +1,90 @@
+namespace bukuserver_blood
+
+/// What buku keeps of a page.
+@derive(Eq, Show)
+pub struct Summary { title: str = "", desc: str = "", keywords: str = "" }
+
+/// Port of parse_decoded_page(). Keywords that read like a sentence are moved to the description.
+pub fn summarize(page: str) -> Summary {
+    let found: Markup = scan_markup(page)
+    let title: str = one_line(found.title)
+    let desc: str = squeeze(find_description(found.metas))
+    let keywords: str = clean_keywords(find_meta(found.metas, { m => m.name == "keywords" }) ?? find_meta(found.metas, { m => m.name == "Keywords" }) ?? "")
+    if is_sentence(keywords) {
+        if keywords != title && keywords != desc {
+            desc = if desc.is_empty() { "* $keywords" } else { "$desc\n## $keywords" }
+        }
+        keywords = ""
+    }
+    Summary { title, desc, keywords: strip_commas(keywords) }
+}
+
+/// The first `<meta>` of the first kind that is present counts, even without content.
+priv fn find_description(metas: [MetaTag]) -> str {
+    for (plain, capital) in [("description", "Description"), ("og:description", "og:Description")] {
+        let found: Option<str> = find_meta(metas, { m => m.name == plain })
+        if found is .None { found = find_meta(metas, { m => m.name == capital }) }
+        if found is .None { found = find_meta(metas, { m => m.property == plain }) }
+        if found is .None { found = find_meta(metas, { m => m.property == capital }) }
+        if found is .Some(text) { return text }
+    }
+    ""
+}
+
+priv fn find_meta(metas: [MetaTag], wanted: MetaTag -> bool) -> Option<str> {
+    for i in 0..metas.len {
+        if wanted(metas[i]) { return .Some(metas[i].content.clone()) }
+    }
+    .None
+}
+
+priv fn clean_keywords(text: str) -> str {
+    let names: Vec<str> = []
+    for name in squeeze(text).split(",") { names.push(one_line(name)) }
+    std.text.join(names, ",")
+}
+
+/// Port of is_unusual_tag(): more than three words per comma-separated part.
+priv fn is_sentence(keywords: str) -> bool {
+    if keywords.is_empty() { return false }
+    let words: u64 = 0
+    let parts: u64 = 1
+    let in_word: bool = false
+    for c: u32 in keywords.chars() {
+        let space: bool = is_page_space(c)
+        if !space && !in_word { words += 1 }
+        in_word = !space
+        if c == 0x2c { parts += 1 }
+    }
+    words > parts * 3
+}
+
+priv fn strip_commas(text: str) -> str {
+    let start: u64 = std.text.skip_bytes(text, 0, { c => c == ',' })
+    let end: u64 = text.len()
+    while end > start && text.byte(end - 1) == ',' { end -= 1 }
+    text[start..end].clone()
+}
+
+priv fn one_line(text: str) -> str { squeeze(text).replace("\n", " ") }
+
+/// strip() and then `\s{2,}` to one space: a single line break or tab inside the text stays.
+priv fn squeeze(text: str) -> str {
+    let out: str = std.text.with_capacity(text.len())
+    let gap: u64 = 0
+    let blank: u32 = 0
+    for c: u32 in text.chars() {
+        if is_page_space(c) {
+            gap += 1
+            blank = c
+            continue
+        }
+        if gap > 0 && !out.is_empty() { out.push(if gap == 1 { std.text.from_scalar(blank) } else { " " }) }
+        gap = 0
+        out.push(std.text.from_scalar(c))
+    }
+    out
+}
+
+/// str.isspace(): Unicode white space and the separators U+001C to U+001F.
+priv fn is_page_space(c: u32) -> bool { (c >= 0x1c && c <= 0x1f) || std.text.is_whitespace(std.text.Char(c)) }

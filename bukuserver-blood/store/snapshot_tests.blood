@@ -1,0 +1,29 @@
+namespace bukuserver_blood
+
+priv fn text(body: Vec<u8>) -> str { std.text.from_utf8_lossy(body.view_of()) }
+
+priv fn sample() -> Snapshot {
+    Snapshot.new([
+        Record { id: 1, url: "https://a.test/", title: .Some("\"ก\" \\ 🚀"), tags: ",a,b c,", desc: "x\ny", flags: 0 },
+        Record { id: 4, url: "https://b.test/", title: .None, tags: ",", desc: "", flags: 1 },
+    ])
+}
+
+test "bodies hold the stored rows as JSON" {
+    let snapshot: Snapshot = sample()
+    let first: str = "\"title\":\"\\\"ก\\\" \\\\ 🚀\""
+    assert text(snapshot.list_body([0, 1])).contains(first)
+    assert text(snapshot.one_body(1)).contains("\"title\":null") && text(snapshot.one_body(1)).contains("\"tags\":[]")
+    assert text(snapshot.one_body(0)).contains("\"tags\":[\"a\",\"b c\"]") && text(snapshot.one_body(0)).contains("x\\ny")
+    for body in [snapshot.list_body([]), snapshot.list_body([1, 0]), snapshot.range_body(1, 9), snapshot.one_body(1)] {
+        let _ = std.json.decode<std.json.Value>(text(body))?
+    }
+    assert text(snapshot.list_body([])) == "{\"status\":0,\"message\":\"Success.\",\"bookmarks\":[]}"
+}
+
+test "rows are found by id" {
+    let snapshot: Snapshot = sample()
+    assert snapshot.position(1) == .Some(0) && snapshot.position(4) == .Some(1)
+    for id in [-1i64, 0, 2, 3, 5, 9_223_372_036_854_775_807] { assert snapshot.position(id) == .None }
+    assert snapshot.last_id() == 4 && Snapshot.new([]).last_id() == 0
+}
