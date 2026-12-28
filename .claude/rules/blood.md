@@ -34,7 +34,7 @@ pin ด้วย `toolchain: "0.0.23"` ใน `package.blood` · ตัวล่
 
 ## HTTP + SQLite
 - `bukuserver-blood/` ใช้ `http.Exchange` (event loop) + `http.WorkerHandler` (งานช้า) ไม่ใช้ `http.App` · ตัวอย่างเต็มคือ `main.blood`
-- route ใหม่ใส่ใน `api/routes.blood` (id 0–59) หรือ `web/routes.blood` (id 100+) · คำขอที่อาจดึงหน้าเว็บต้องใช้ `SLOW`
+- route ใหม่ใส่ใน `api/routes.blood` (id 0–59) หรือ `web/routes.blood` (id 100+) ผ่าน `add_route()` เท่านั้น จะได้ path ใต้ reverse proxy ด้วย · คำขอที่อาจดึงหน้าเว็บต้องใช้ `SLOW`
 - อ่าน/เขียนข้อมูลผ่าน service `Store` และ `Replies` เท่านั้น ห้ามเปิด `bsqlite` เองนอก `store/`
 - เขียนลง SQLite ให้ commit ก่อนเสมอ แล้ว snapshot จะโหลดใหม่เองจากขนาดกับเวลาแก้ไขของ `.db` และ `-wal`
 - ทุก regex จากผู้ใช้ผ่าน `compile_pattern()` · path segment ผ่าน `parse_id()` หรือ `read_segment()`
