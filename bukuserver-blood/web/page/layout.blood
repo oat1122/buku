@@ -86,7 +86,7 @@ pub fn tab_title(tab: NavTab) -> str {
 
 pub fn tab_path(tab: NavTab) -> str {
     match tab {
-        .Home => "/",
+        .Home => "/home/",
         .Bookmarks => "/bookmark/",
         .Tags => "/tag/",
         .Statistic => "/statistic/",

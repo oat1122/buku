@@ -1,6 +1,7 @@
 # bukuserver ภาษา Blood
 
 server ตัวเดียวที่ทำงานแทน `bukuserver/` ได้ทั้ง REST API และหน้าเว็บ ใช้ไฟล์ฐานข้อมูลเดียวกับคำสั่ง `buku`
+หน้าแรกเป็น React + Vite ที่คุยกับ REST API ส่วนหน้าเว็บแบบเดิมของ buku ยังอยู่ครบที่ `/home/`
 เป็นงานทดลองกับภาษา [Blood](https://blood-lang.org/) 0.0.23 ซึ่งยังเป็น pre-alpha ผลวัดความเร็วอยู่ที่ [`bench/results/`](../bench/results/README.md)
 
 ## เปิดใช้
@@ -21,12 +22,35 @@ build ครั้งแรก (สั่งใน `bukuserver-blood/`):
 cp ~/.local/share/buku/bookmarks.db /tmp/try.db && BUKUSERVER_DB_FILE=/tmp/try.db bench/work/bukuserver_blood 5001
 ```
 
-แล้วเปิด <http://127.0.0.1:5001> · รันจากโฟลเดอร์อื่นให้ใส่ path ของ repo เป็นค่าที่สอง: `bukuserver_blood 5001 /path/to/buku`
+แล้วเปิด <http://127.0.0.1:5001> (จะพาไปหน้า React ที่ `/app/`) · รันจากโฟลเดอร์อื่นให้ใส่ path ของ repo เป็นค่าที่สอง: `bukuserver_blood 5001 /path/to/buku`
 ไม่ตั้ง `BUKUSERVER_DB_FILE` = ใช้ฐานข้อมูลจริงของ `buku` เหมือนตัว Python บรรทัดแรกใน log บอกว่าเปิดไฟล์ไหน
 
 - รับเฉพาะ 127.0.0.1 และเป็น HTTP อย่างเดียว ห้ามเปิดออกอินเทอร์เน็ต
 - ใช้ค่า `BUKUSERVER_*` ชุดเดียวกับตัว Python ([ตาราง](../bukuserver/README.md#configuration)) ยกเว้น `LOCALE` กับ `DEBUG`
 - ไม่ตั้ง `BUKUSERVER_SECRET_KEY` = สุ่มใหม่ทุกครั้งที่เปิด
+
+## แก้หน้า React
+
+โค้ดอยู่ใน `ui/` ต้องมี Node 22.18 ขึ้นไป เปิด server Blood ที่ port 5001 ตามข้างบนก่อน แล้วสั่งใน `ui/`:
+
+```bash
+npm install
+```
+
+```bash
+npm run dev
+```
+
+เปิด <http://localhost:5173> แก้ไฟล์แล้วหน้าเว็บเปลี่ยนทันที Vite ส่งต่อ `/api` ไปที่ server Blood ให้เอง
+
+| อยากลอง | ไฟล์ |
+|---|---|
+| `useState` กับฟอร์ม: ค่าที่พิมพ์, กำลังบันทึก, ข้อความ error | `ui/src/bookmark/form.tsx` |
+| `useState` สลับโหมดของแต่ละแถว: ดู, แก้, ยืนยันลบ | `ui/src/bookmark/row.tsx` |
+| state ของทั้งหน้า และ `useEffect` ที่โหลดข้อมูล | `ui/src/app.tsx` |
+
+- ตรวจ: `npm run check` (type + lint) · `npm test`
+- `npm run build` เขียนลง `static/app/` ซึ่ง commit ไว้ใน repo คนที่ใช้แต่ server จึงไม่ต้องมี Node
 
 ## ต่างจากตัว Python
 
@@ -42,6 +66,7 @@ cp ~/.local/share/buku/bookmarks.db /tmp/try.db && BUKUSERVER_DB_FILE=/tmp/try.d
 | `/apidocs/` และคำแปลภาษา | มี | ไม่มี ใช้ภาษาอังกฤษ |
 | ฟอร์มแบบ multipart | รับ | ไม่รับ |
 | แท็กและสถิติบนหน้าเว็บ | cache 60 วินาที | เป็นปัจจุบันเสมอ |
+| `/` | หน้าแรกแบบเดิม | ไปหน้า React ส่วนหน้าเดิมย้ายไป `/home/` |
 
 **การดึงหน้าเว็บ**
 - หน้าที่เข้ารหัสแบบ UTF-16, Shift_JIS, GB*, Big5, EUC-KR, KOI8-R หรือบีบอัดแบบ deflate จะไม่ได้ชื่อหน้า
@@ -59,7 +84,8 @@ cp ~/.local/share/buku/bookmarks.db /tmp/try.db && BUKUSERVER_DB_FILE=/tmp/try.d
 |---|---|
 | `store/` | ฐานข้อมูล, snapshot, ค้นหา, เรียงลำดับ |
 | `api/` `bookmark/` `tag/` `database/` | REST API |
-| `web/` `static/` | หน้าเว็บ, session, CSRF · ไฟล์ของ Flask-Admin ที่คัดมา |
+| `ui/` | โค้ดหน้า React (`static/app/` คือผลของ `npm run build`) |
+| `web/` `static/` | หน้าเว็บแบบเดิม, session, CSRF · ไฟล์ของ Flask-Admin ที่คัดมา |
 | `fetch/` | ดึงหน้าเว็บ หาชื่อ คำอธิบาย และ keyword |
 | `request/` | ตรวจ input และรูปแบบคำตอบ |
 

@@ -34,7 +34,7 @@ priv fn flash_after(res: http.Response) -> str {
 test "every page answers" {
     provide { FixedSettings(Config { secret_key: "test-only" }), FakeStore(sample_store()), TestPages } {
         let targets: [str] = [
-            "/", "/bookmark/", "/bookmark/new/", "/bookmark/edit/?id=1", "/bookmark/details/?id=1", "/tag/", "/tag/edit/?id=todo",
+            "/home/", "/bookmark/", "/bookmark/new/", "/bookmark/edit/?id=1", "/bookmark/details/?id=1", "/tag/", "/tag/edit/?id=todo",
             "/statistic/",
         ]
         for target in targets {
@@ -48,6 +48,8 @@ test "addresses without the final slash move, and the icon too" {
         let res = http.call(.Get, "/bookmark?page=2")
         assert res.status == 308 && location(res) == "/buku/bookmark/?page=2"
         assert location(http.call(.Get, "/buku/tag/edit")) == "/buku/tag/edit/"
+        assert location(http.call(.Get, "/")) == "/buku/app/" && location(http.call(.Get, "/buku/")) == "/buku/app/"
+        assert location(http.call(.Get, "/app")) == "/buku/app/"
         assert location(http.call(.Get, "/favicon.ico")) == "/buku/static/bukuserver/favicon.svg"
     }
 }

@@ -4,7 +4,9 @@
 - CLI, ฐานข้อมูล, import/export, ดึงหน้าเว็บ, prompt → `buku.py` (class `BukuDb` เป็นแกน)
 - เว็บ UI และ REST API → `bukuserver/` (`server.py` `views.py` `api.py` `forms.py` `filters.py`)
 - หน้าเว็บ → `bukuserver/templates/bukuserver/` · JS/CSS → `bukuserver/static/bukuserver/`
-- server ภาษา Blood ทั้ง API และหน้าเว็บ → `bukuserver-blood/` (กฎอยู่ใน `.claude/rules/blood.md`) · ผลวัดความเร็ว → `bench/results/`
+- server ภาษา Blood ทั้ง API และหน้าเว็บแบบเดิม → `bukuserver-blood/` (กฎอยู่ใน `.claude/rules/blood.md`)
+- หน้าเว็บ React + Vite → `bukuserver-blood/ui/src/` แบ่งตาม `bookmark/` `tag/` · `bukuserver-blood/static/app/` คือผล build ห้ามแก้มือ
+- ผลวัดความเร็ว → `bench/results/`
 - เอกสาร Swagger → `bukuserver/apidocs/` · คำแปล → `bukuserver/translations/`
 - test → `tests/` · เอกสาร → `docs/source/`, `README.md`, man page `buku.1` · deploy → `Dockerfile`, `docker-compose/`
 

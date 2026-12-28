@@ -2,11 +2,10 @@ namespace bukuserver_blood
 
 /// The first route id of the pages; the ids below belong to the API.
 pub const FIRST_WEB_ROUTE: u32 = 100
-/// Each page also has a route under the reverse proxy prefix, this far above its own id.
-pub const PROXIED_ROUTES: u32 = 1000
 
 @derive(Copy, Eq, Show)
 pub enum WebRoute {
+    Front, AppPage, AppFile,
     Home, HomeSearch,
     BookmarkList, BookmarkLastPage, BookmarkNew, BookmarkCreate, BookmarkEdit, BookmarkUpdate, BookmarkDetails, BookmarkDelete,
     BookmarkSwap, BookmarkReorder,
@@ -17,8 +16,11 @@ pub enum WebRoute {
     AddSlash,
 }
 
-priv const WEB_ROUTES: [(http.Method, str, WebRoute); 33] = [
-    (.Get, "/", .Home),
+priv const WEB_ROUTES: [(http.Method, str, WebRoute); 38] = [
+    (.Get, "/", .Front),
+    (.Get, "/app/", .AppPage),
+    (.Get, "/app/*path", .AppFile),
+    (.Get, "/home/", .Home),
     (.Post, "/", .HomeSearch),
     (.Get, "/bookmark/", .BookmarkList),
     (.Get, "/bookmark/last-page", .BookmarkLastPage),
@@ -42,6 +44,8 @@ priv const WEB_ROUTES: [(http.Method, str, WebRoute); 33] = [
     (.Get, "/static/admin/*path", .AdminFile),
     (.Get, "/static/pages/*path", .PagesFile),
     (.Get, "/favicon.ico", .Favicon),
+    (.Get, "/app", .AddSlash),
+    (.Get, "/home", .AddSlash),
     (.Get, "/bookmark", .AddSlash),
     (.Get, "/bookmark/new", .AddSlash),
     (.Get, "/bookmark/edit", .AddSlash),
@@ -54,21 +58,15 @@ priv const WEB_ROUTES: [(http.Method, str, WebRoute); 33] = [
 ]
 
 pub fn web_route(id: u32) -> Option<WebRoute> {
-    let own: u32 = if id >= FIRST_WEB_ROUTE + PROXIED_ROUTES { id - PROXIED_ROUTES } else { id }
-    if own < FIRST_WEB_ROUTE { return .None }
-    let at: u64 = (own - FIRST_WEB_ROUTE).to_u64()
+    if id < FIRST_WEB_ROUTE { return .None }
+    let at: u64 = (id - FIRST_WEB_ROUTE).to_u64()
     if at < WEB_ROUTES.len { .Some(WEB_ROUTES[at].2) } else { .None }
 }
 
-/// Adds the pages to the router of the server, with and without the reverse proxy prefix.
 pub fn web_routes(mut b: http.RouterBuilder) needs { Settings } fails { http.RouteConflict } {
-    let prefix: str = Settings.config().reverse_proxy_path
     for i in 0..WEB_ROUTES.len {
         let (method, pattern, route) = WEB_ROUTES[i]
-        let plan: http.BodyPlan = plan_of(route)
-        let id: u32 = FIRST_WEB_ROUTE + i.to_u32()
-        b.add_with_plan(method, pattern, id, plan)?
-        if prefix.starts_with("/") && !prefix.ends_with("/") { b.add_with_plan(method, "$prefix$pattern", id + PROXIED_ROUTES, plan)? }
+        add_route(mut b, method, pattern, FIRST_WEB_ROUTE + i.to_u32(), plan_of(route))?
     }
 }
 

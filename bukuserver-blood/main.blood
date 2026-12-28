@@ -5,7 +5,7 @@ pub layer Site: http.Exchange
     needs { Store, Replies, Fetch, Settings, std.tasks.Tasks, std.sys.Clock, std.sys.Fs, std.sys.Random, std.sys.Stdio }
 {
     fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
-        api_routes(mut b, Settings.config().db_switch)?
+        api_routes(mut b)?
         web_routes(mut b)?
     }
 
@@ -52,7 +52,7 @@ pub fn main() -> u8 {
         try {
             let config: Config = env_config(if args.len() == 2 { args[1].clone() } else { "." })?
             if !has_static_files(config.static_root) {
-                std.sys.Stdio.eprintln("Warning: no static files in ${config.static_root}, so the pages will have no style")
+                std.sys.Stdio.eprintln("Warning: no static files in ${config.static_root}, so the app and the style of the pages are missing")
             }
             std.sys.Stdio.eprintln("serving ${config.db_file}")
             provide {

@@ -10,12 +10,14 @@ pub fn web_handle(mut req: http.Request) -> http.Response
         std.sys.Clock, std.sys.Fs, std.sys.Random, std.sys.Stdio, std.tasks.Tasks,
     }
 {
-    let .Some(route) = web_route(req.route_id()) else { return http.Response.status(404) }
+    let .Some(route) = web_route(own_route_id(req)) else { return http.Response.status(404) }
     let config: Config = Settings.config()
     match route {
-        .BukuserverFile => return static_file(req, "bukuserver", config.static_root),
-        .AdminFile => return static_file(req, "admin", config.static_root),
-        .PagesFile => return static_file(req, "pages", config.static_root),
+        .AppPage => return static_file(req, "app", "index.html", config.static_root),
+        .AppFile => return static_file(req, "app", req.param(0u64) ?? "", config.static_root),
+        .BukuserverFile => return static_file(req, "bukuserver", req.param(0u64) ?? "", config.static_root),
+        .AdminFile => return static_file(req, "admin", req.param(0u64) ?? "", config.static_root),
+        .PagesFile => return static_file(req, "pages", req.param(0u64) ?? "", config.static_root),
         .Favicon => return moved(301, "${config.reverse_proxy_path}/static/bukuserver/favicon.svg"),
         _ => {}
     }
@@ -43,6 +45,7 @@ priv fn answer_page(req: http.Request, route: WebRoute, config: Config) -> http.
     }
     let visit: Visit = read_visit(req, path)
     if route == .AddSlash { return moved(308, slashed_url(visit)) }
+    if route == .Front { return moved(302, link_to(visit, "/app/", [])) }
     let before: Session = visit.session.clone()
     if refused(visit, route) is .Some(res) { return res }
     let res: http.Response = page_of(mut visit, route)?

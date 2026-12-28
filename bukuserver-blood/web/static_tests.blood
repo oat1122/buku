@@ -7,10 +7,15 @@ test "static files come from both folders and nothing outside them is served" {
         assert page_script.status == 200
         assert page_script.header("cache-control") == .Some("no-cache")
         assert http.call(.Get, "/static/bukuserver/css/list.css", "", "").status == 200
+        for (target, media) in [("/app/", "text/html"), ("/app/app.js", "text/javascript"), ("/app/index.css", "text/css")] {
+            let res = http.call(.Get, target, "", "")
+            assert res.status == 200 && (res.header("content-type") ?? "").starts_with(media)
+        }
         assert http.call(.Get, "/static/admin/admin/css/bootstrap4/admin.css", "", "").status == 200
         for target in [
             "/static/pages/../../config.blood", "/static/pages/%2e%2e/%2e%2e/config.blood", "/static/pages/..%2f..%2fconfig.blood",
             "/static/pages//etc/passwd", "/static/pages/", "/static/pages", "/static/other/popup.js", "/static/pages/none.js",
+            "/app/none.js", "/app/../pages/popup.js", "/app/%2e%2e/pages/popup.js",
         ] {
             assert http.call(.Get, target, "", "").status >= 400
         }
