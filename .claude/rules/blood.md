@@ -31,8 +31,12 @@ pin ด้วย `toolchain: "0.0.23"` ใน `package.blood` · ตัวล่
 - option: `o ?? ค่าแทน` · `let .Some(v) = x else { return }`
 - ส่งค่าแบบมีชื่อได้เฉพาะ struct ตัวท้าย: `list("ab", offset: 5)`
 
+- เจอ error แปลก ๆ → `.claude/knowledge/blood/INDEX.md` ก่อนลองเอง
+
 ## HTTP + SQLite
-- ต้นแบบที่ใกล้สุด: https://github.com/anomalyco/blood/tree/dev/bench/everyday/todobackend (`http` + `sql.sqlite` แบบไฟล์)
-- `http.serve(port)?` รับเฉพาะ 127.0.0.1 และใช้ 1 core · `req.param(0)` ไม่ถอด `%xx` ให้ ต้อง `std.url.decode_segment`
-- query เขียน `sql"... WHERE id = $id".query_opt<Row>()?` (หลายแถวใช้ `query_as`) ค่าถูก bind ให้เอง · test ด้วย `sql.sqlite.Memory`
-- crypto/TLS ยังไม่ผ่านการ audit → ใช้ทดลองในเครื่องเท่านั้น ห้ามเปิดออกอินเทอร์เน็ต
+- `bukuserver-blood/` ใช้ `http.Exchange` (event loop) + `http.WorkerHandler` (งานช้า) ไม่ใช้ `http.App` · ตัวอย่างเต็มคือ `main.blood`
+- route ใหม่ใส่ใน `api/routes.blood` (id 0–59) หรือ `web/routes.blood` (id 100+) · คำขอที่อาจดึงหน้าเว็บต้องใช้ `SLOW`
+- อ่าน/เขียนข้อมูลผ่าน service `Store` และ `Replies` เท่านั้น ห้ามเปิด `bsqlite` เองนอก `store/`
+- เขียนลง SQLite ให้ commit ก่อนเสมอ แล้ว snapshot จะโหลดใหม่เองจากขนาดกับเวลาแก้ไขของ `.db` และ `-wal`
+- ทุก regex จากผู้ใช้ผ่าน `compile_pattern()` · path segment ผ่าน `parse_id()` หรือ `read_segment()`
+- server รับเฉพาะ 127.0.0.1 · crypto/TLS ยังไม่ผ่านการ audit ห้ามส่งข้อมูลลับหรือเปิดออกอินเทอร์เน็ต
