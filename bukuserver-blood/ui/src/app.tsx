@@ -1,13 +1,13 @@
 import { PlusIcon } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
-import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from '@/components/ui/empty'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { SidebarInset, SidebarProvider, SidebarTrigger } from '@/components/ui/sidebar'
 import { Toaster } from '@/components/ui/sonner'
 import { type Answer, addBookmark, deleteBookmark, editBookmark, searchBookmarks } from './bookmark/api.ts'
+import { Blank } from './bookmark/blank.tsx'
 import type { Bookmark, Draft } from './bookmark/bookmark.ts'
 import { changedFields } from './bookmark/compare.ts'
 import { DeleteBookmark } from './bookmark/delete.tsx'
@@ -17,8 +17,10 @@ import { SearchField } from './bookmark/search.tsx'
 import { SORTS, sortBookmarks } from './bookmark/sort.ts'
 import { useBookmarks } from './bookmark/use-bookmarks.ts'
 import { messageOf } from './message.ts'
+import { Page } from './notebook.tsx'
 import { countTags, hasTag, UNTAGGED } from './tag/names.ts'
 import { TagSidebar } from './tag/sidebar.tsx'
+import { turnPage } from './turn.ts'
 import { isSort, readView, type View, viewSearch } from './view.ts'
 
 const STEP = 50
@@ -37,6 +39,7 @@ export function App() {
   const [shown, setShown] = useState(STEP)
   const [open, setOpen] = useState<Open | null>(null)
   const [pending, setPending] = useState<Pending[]>([])
+  const lines = useRef<HTMLDivElement>(null)
   const { query, tag, sort } = view
 
   useEffect(() => {
@@ -57,6 +60,7 @@ export function App() {
   function show(change: Partial<View>) {
     setView({ ...view, ...change })
     setShown(STEP)
+    lines.current?.scrollTo(0, 0)
     if (change.query?.trim() === '') setFound(null)
   }
 
@@ -113,43 +117,57 @@ export function App() {
   }, [answer, tag, sort])
   const left = rows.length - shown
 
+  function turnTo(next: string | null) {
+    if (next === tag) return
+    const place = (name: string | null) => (name === null ? -1 : tags.findIndex((other) => other.tag === name))
+    turnPage(place(next) > place(tag) ? 'forward' : 'back', () => show({ tag: next }))
+  }
+
   return (
-    <SidebarProvider>
+    <SidebarProvider className="mx-auto max-w-7xl gap-1 md:px-4">
       <TagSidebar
         tags={tags}
         total={all?.bookmarks.length ?? 0}
         picked={tag}
-        onPick={(next) => show({ tag: next })}
+        onPick={turnTo}
         ms={answer?.ms}
       />
-      <SidebarInset className="min-w-0">
-        <header className="sticky top-0 z-10 border-b bg-background">
-          <div className="mx-auto flex h-14 max-w-5xl items-center gap-2 px-4">
-            <SidebarTrigger className="md:hidden" />
-            <SearchField query={query} onChange={(next) => show({ query: next })} />
-            <Button onClick={() => setOpen({ name: 'add' })}>
-              <PlusIcon data-icon="inline-start" />
-              เพิ่มลิงก์
-            </Button>
-          </div>
-        </header>
-        <div className="mx-auto w-full max-w-5xl px-4 pt-4 pb-16">
-          {trouble && (
-            <Alert variant="destructive" className="mb-4">
-              <AlertTitle>{trouble}</AlertTitle>
-              <AlertDescription>กำลังลองใหม่{all && ' ระหว่างนี้รายการอาจไม่ใช่ล่าสุด'}</AlertDescription>
-            </Alert>
-          )}
+      <SidebarInset className="min-w-0 bg-transparent">
+        <Page
+          lines={lines}
+          head={
+            <>
+              <div className="flex h-16 items-center gap-2 pr-2 md:pr-4">
+                <div className="flex w-(--margin-width) shrink-0 justify-center">
+                  <SidebarTrigger className="md:hidden" />
+                </div>
+                <SearchField query={query} onChange={(next) => show({ query: next })} />
+                <Button onClick={() => setOpen({ name: 'add' })}>
+                  <PlusIcon data-icon="inline-start" />
+                  เพิ่มลิงก์
+                </Button>
+              </div>
+              {trouble && (
+                <div className="pr-2 pb-3 pl-[calc(var(--margin-width)+0.5rem)] md:pr-4">
+                  <Alert variant="destructive">
+                    <AlertTitle>{trouble}</AlertTitle>
+                    <AlertDescription>กำลังลองใหม่{all && ' ระหว่างนี้รายการอาจไม่ใช่ล่าสุด'}</AlertDescription>
+                  </Alert>
+                </div>
+              )}
+            </>
+          }
+        >
           {answer && (
-            <div className="flex items-center justify-between gap-4 px-2 pb-2">
-              <h1 className="min-w-0 truncate text-sm font-medium">
+            <div className="flex h-16 items-end justify-between gap-4 pr-2 pl-[calc(var(--margin-width)+0.75rem)] md:pr-4 md:pl-[calc(var(--margin-width)+1rem)]">
+              <h1 className="min-w-0 truncate leading-8 font-semibold">
                 {tag === null ? 'ลิงก์ทั้งหมด' : tag === UNTAGGED ? 'ไม่มีแท็ก' : tag}
-                <output className="ml-2 font-normal text-muted-foreground tabular-nums">
+                <output className="ml-2 text-sm font-normal text-muted-foreground tabular-nums">
                   {rows.length.toLocaleString('th')}
                 </output>
               </h1>
               <Select value={sort} onValueChange={(next) => isSort(next) && show({ sort: next })}>
-                <SelectTrigger size="sm" aria-label="เรียงลำดับ">
+                <SelectTrigger size="sm" aria-label="เรียงลำดับ" className="mb-0.5 bg-background dark:bg-background">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent position="popper" align="end">
@@ -162,7 +180,7 @@ export function App() {
               </Select>
             </div>
           )}
-          <ol className="divide-y border-y empty:hidden">
+          <ol>
             {pending.map((item) => (
               <PendingRow
                 key={item.draft.url}
@@ -178,44 +196,42 @@ export function App() {
                 isFresh={fresh.has(bookmark.url)}
                 onEdit={() => setOpen({ name: 'edit', bookmark })}
                 onDelete={() => setOpen({ name: 'delete', bookmark })}
-                onPickTag={(next) => show({ tag: next })}
+                onPickTag={turnTo}
               />
             ))}
           </ol>
           {left > 0 && (
-            <Button variant="ghost" className="mt-2 w-full" onClick={() => setShown(shown + STEP)}>
-              แสดงอีก {Math.min(left, STEP)} ลิงก์
-            </Button>
+            <div className="flex h-16 items-center pl-[calc(var(--margin-width)+0.5rem)]">
+              <Button variant="outline" onClick={() => setShown(shown + STEP)}>
+                แสดงอีก {Math.min(left, STEP)} ลิงก์
+              </Button>
+            </div>
           )}
-          {answer &&
-            rows.length === 0 &&
-            pending.length === 0 &&
-            (all?.bookmarks.length === 0 ? (
-              <Empty>
-                <EmptyHeader>
-                  <EmptyTitle>ยังไม่มีลิงก์</EmptyTitle>
-                  <EmptyDescription>เพิ่มจากหน้านี้ หรือสั่ง buku -a ใน terminal</EmptyDescription>
-                </EmptyHeader>
-                <EmptyContent>
-                  <Button onClick={() => setOpen({ name: 'add' })}>เพิ่มลิงก์</Button>
-                </EmptyContent>
-              </Empty>
-            ) : (
-              <Empty>
-                <EmptyHeader>
-                  <EmptyTitle>ไม่พบลิงก์ที่ตรง</EmptyTitle>
-                  <EmptyDescription>
-                    {tag === null ? 'ลองใช้คำที่สั้นลง หรือน้อยคำลง' : 'ตอนนี้หาเฉพาะในแท็กที่เลือกไว้'}
-                  </EmptyDescription>
-                </EmptyHeader>
-                <EmptyContent>
-                  <Button variant="outline" onClick={() => show(tag === null ? { query: '' } : { tag: null })}>
-                    {tag === null ? 'ล้างคำค้นหา' : 'หาจากทุกแท็ก'}
-                  </Button>
-                </EmptyContent>
-              </Empty>
-            ))}
-        </div>
+          {answer && rows.length === 0 && pending.length === 0 && (
+            <Blank
+              {...(all?.bookmarks.length === 0
+                ? {
+                    title: 'หน้านี้ยังว่าง',
+                    hint: 'เพิ่มลิงก์แรกจากที่นี่ หรือสั่ง buku -a ใน terminal',
+                    action: 'เพิ่มลิงก์',
+                    onAct: () => setOpen({ name: 'add' }),
+                  }
+                : tag === null
+                  ? {
+                      title: 'ไม่พบลิงก์ที่ตรง',
+                      hint: 'ลองใช้คำที่สั้นลง หรือน้อยคำลง',
+                      action: 'ล้างคำค้นหา',
+                      onAct: () => show({ query: '' }),
+                    }
+                  : {
+                      title: 'ไม่พบลิงก์ที่ตรง',
+                      hint: 'ตอนนี้หาเฉพาะในแท็กที่เลือกไว้',
+                      action: 'หาจากทุกแท็ก',
+                      onAct: () => turnTo(null),
+                    })}
+            />
+          )}
+        </Page>
       </SidebarInset>
       {open?.name === 'add' && <BookmarkForm isNew onSave={add} onClose={() => setOpen(null)} />}
       {open?.name === 'retry' && (

@@ -33,6 +33,9 @@
   --color-card: var(--card);
   --color-foreground: var(--foreground);
   --color-background: var(--background);
+  --color-desk: var(--desk);
+  --color-rule: var(--rule);
+  --color-margin: var(--margin);
   --radius-sm: calc(var(--radius) * 0.6);
   --radius-md: calc(var(--radius) * 0.8);
   --radius-lg: var(--radius);
@@ -43,6 +46,10 @@
 }
 
 :root {
+  /* What the notebook lies on, the lines of its paper, and the line of its margin. */
+  --desk: oklch(0.93 0 0);
+  --rule: oklch(0.91 0 0);
+  --margin: oklch(0.75 0.12 20);
   --background: oklch(1 0 0);
   --foreground: oklch(0.145 0 0);
   --card: oklch(1 0 0);
@@ -62,11 +69,11 @@
   --input: oklch(0.922 0 0);
   --ring: oklch(0.708 0 0);
   --radius: 0.625rem;
-  --sidebar: oklch(0.985 0 0);
+  --sidebar: oklch(1 0 0);
   --sidebar-foreground: oklch(0.145 0 0);
   --sidebar-primary: oklch(0.205 0 0);
   --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.97 0 0);
+  --sidebar-accent: oklch(0.955 0 0);
   --sidebar-accent-foreground: oklch(0.205 0 0);
   --sidebar-border: oklch(0.922 0 0);
   --sidebar-ring: oklch(0.708 0 0);
@@ -74,11 +81,14 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --background: oklch(0.145 0 0);
+    --desk: oklch(0.12 0 0);
+    --rule: oklch(1 0 0 / 9%);
+    --margin: oklch(0.52 0.13 20);
+    --background: oklch(0.195 0 0);
     --foreground: oklch(0.985 0 0);
-    --card: oklch(0.205 0 0);
+    --card: oklch(0.225 0 0);
     --card-foreground: oklch(0.985 0 0);
-    --popover: oklch(0.205 0 0);
+    --popover: oklch(0.225 0 0);
     --popover-foreground: oklch(0.985 0 0);
     --primary: oklch(0.922 0 0);
     --primary-foreground: oklch(0.205 0 0);
@@ -92,7 +102,7 @@
     --border: oklch(1 0 0 / 10%);
     --input: oklch(1 0 0 / 15%);
     --ring: oklch(0.556 0 0);
-    --sidebar: oklch(0.205 0 0);
+    --sidebar: oklch(0.195 0 0);
     --sidebar-foreground: oklch(0.985 0 0);
     --sidebar-primary: oklch(0.922 0 0);
     --sidebar-primary-foreground: oklch(0.205 0 0);
@@ -113,10 +123,65 @@
   }
 
   body {
-    @apply bg-background text-foreground;
+    @apply bg-desk text-foreground;
   }
 
   button:not(:disabled) {
     @apply cursor-pointer;
+  }
+}
+
+/*
+ * A turning sheet, started by turn.ts. Forward, the old right page rises until it stands on its edge and comes
+ * down as the new left page. Back is the same the other way round. The rings stay on top of both.
+ */
+::view-transition {
+  pointer-events: none;
+}
+
+::view-transition-group(*),
+::view-transition-old(*),
+::view-transition-new(*) {
+  animation: none;
+}
+
+[data-turn='forward']::view-transition-old(page),
+[data-turn='back']::view-transition-new(page) {
+  --stands: rotateY(-90deg);
+  transform-origin: left;
+}
+
+[data-turn='forward']::view-transition-new(index),
+[data-turn='back']::view-transition-old(index) {
+  --stands: rotateY(90deg);
+  transform-origin: right;
+}
+
+[data-turn='forward']::view-transition-old(page),
+[data-turn='back']::view-transition-old(index) {
+  z-index: 1;
+  animation: rise 0.24s ease-in both;
+}
+
+[data-turn='forward']::view-transition-new(index),
+[data-turn='back']::view-transition-new(page) {
+  animation: rise 0.3s ease-in 0.24s both reverse;
+}
+
+/* Phones show the right page alone, so there is no left page to wait for. */
+@media (width < 48rem) {
+  [data-turn='back']::view-transition-new(page) {
+    animation-delay: 0s;
+  }
+}
+
+@keyframes rise {
+  from {
+    transform: perspective(150rem) rotateY(0);
+  }
+
+  to {
+    transform: perspective(150rem) var(--stands);
+    filter: brightness(0.75);
   }
 }

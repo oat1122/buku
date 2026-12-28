@@ -7,11 +7,11 @@ import {
   SidebarGroupLabel,
   SidebarHeader,
   SidebarMenu,
-  SidebarMenuBadge,
   SidebarMenuButton,
   SidebarMenuItem,
   useSidebar,
 } from '@/components/ui/sidebar'
+import { Rings } from '../notebook.tsx'
 import { type TagCount, UNTAGGED } from './names.ts'
 
 type Props = {
@@ -24,13 +24,15 @@ type Props = {
   ms: number | undefined
 }
 
+/** The left page of the notebook: an index of the tags. On phones it slides in from the side. */
 export function TagSidebar({ tags, total, picked, onPick, ms }: Props) {
+  const { isMobile } = useSidebar()
   const untagged = tags.find(({ tag }) => tag === UNTAGGED)
 
-  return (
-    <Sidebar>
-      <SidebarHeader className="h-14 justify-center px-4">
-        <span className="text-sm font-semibold">buku</span>
+  const index = (
+    <>
+      <SidebarHeader className="h-16.5 justify-center border-b-3 border-double px-4">
+        <span className="font-semibold">buku</span>
       </SidebarHeader>
       <SidebarContent>
         <SidebarGroup>
@@ -59,13 +61,23 @@ export function TagSidebar({ tags, total, picked, onPick, ms }: Props) {
           </SidebarGroupContent>
         </SidebarGroup>
       </SidebarContent>
-      <SidebarFooter className="gap-1 border-t px-4 py-3 text-xs text-muted-foreground">
+      <SidebarFooter className="gap-1 px-4 py-3 text-xs text-muted-foreground">
         {ms !== undefined && <span className="tabular-nums">server ตอบใน {ms.toFixed(1)} ms</span>}
         <a href="../home/" className="w-fit hover:text-foreground hover:underline">
           หน้าเว็บแบบเดิม
         </a>
       </SidebarFooter>
-    </Sidebar>
+    </>
+  )
+
+  if (isMobile) return <Sidebar>{index}</Sidebar>
+  return (
+    <div className="relative h-dvh py-4 max-md:hidden">
+      <Sidebar collapsible="none" className="rounded-l-xl rounded-r-sm border [view-transition-name:index]">
+        {index}
+      </Sidebar>
+      <Rings />
+    </div>
   )
 }
 
@@ -81,10 +93,11 @@ function Entry({ name, count, isPicked, onPick }: EntryProps) {
 
   return (
     <SidebarMenuItem>
-      <SidebarMenuButton isActive={isPicked} aria-current={isPicked} className="pr-12" onClick={pick}>
+      <SidebarMenuButton isActive={isPicked} aria-current={isPicked} onClick={pick}>
         <span className="truncate">{name}</span>
+        <span aria-hidden className="min-w-4 flex-1 translate-y-1 border-b-2 border-dotted" />
+        <span className="font-normal text-muted-foreground tabular-nums">{count.toLocaleString('th')}</span>
       </SidebarMenuButton>
-      <SidebarMenuBadge className="justify-end font-normal text-muted-foreground">{count.toLocaleString('th')}</SidebarMenuBadge>
     </SidebarMenuItem>
   )
 }
