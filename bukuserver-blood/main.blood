@@ -1,0 +1,64 @@
+namespace bukuserver_blood
+
+pub layer BookmarkApi: http.App needs { sql.Db } {
+    fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
+        b.add_endpoint(http.get_route("/api/bookmarks/{id}"), 0u32)?
+        b.add_endpoint(http.get_route("/api/bookmarks"), 1u32)?
+    }
+
+    fn handle(mut req: http.Request) -> http.Response {
+        if http.unmatched_response(req) is .Some(res) { return res }
+        try {
+            if req.route_id() == 1u32 { return list_bookmarks(std.bytes.to_str(req.query()) ?? "")? }
+            let .Some(id) = parse_id(req.param(0u64) ?? "") else {
+                return http.Response.error_json(404, "not_found", "route not found")
+            }
+            get_bookmark(id)?
+        } catch {
+            err => http.Response.error_json(500, "store_error", std.text.show(err)),
+        }
+    }
+}
+
+/// Usage: bukuserver_blood <db file> <port>
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let args: Vec<str> = std.os.args()
+        if args.len() != 2 {
+            std.sys.Stdio.eprintln("usage: bukuserver_blood <db file> <port>")
+            return 2u8
+        }
+        let port: u64 = std.num.parse_u64(args[1]) ?? 0
+        if port == 0 || port > 65535 {
+            std.sys.Stdio.eprintln("error: invalid port")
+            return 2u8
+        }
+        try {
+            provide { sql.sqlite.Open(args[0], .{}), BookmarkApi } { serve_api(port.to_u16()) }
+        } catch {
+            err => {
+                std.sys.Stdio.eprintln("error: cannot open database: ${std.text.show(err)}")
+                1u8
+            }
+        }
+    }
+}
+
+priv fn serve_api(port: u16) -> u8
+    needs { http.App, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio }
+{
+    std.sys.Stdio.eprintln("listening on http://127.0.0.1:$port")
+    try {
+        http.serve(port)?
+        0u8
+    } catch {
+        std.sys.IoError { path, kind } => {
+            std.sys.Stdio.eprintln("error: cannot serve: $path ${std.text.show(kind)}")
+            1u8
+        }
+        err => {
+            std.sys.Stdio.eprintln("error: invalid routes: ${std.text.show(err)}")
+            1u8
+        }
+    }
+}

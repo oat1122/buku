@@ -1,0 +1,57 @@
+namespace bukuserver_blood
+
+priv fn seed() needs { sql.Db } fails { sql.Error } {
+    sql.exec_script("CREATE TABLE bookmarks (id integer PRIMARY KEY, URL text NOT NULL UNIQUE, metadata text default '', tags text default ',', desc text default '', flags integer default 0)")?
+    sql.exec_script("INSERT INTO bookmarks VALUES (2, 'https://b.test', NULL, ',', '', 0), (1, 'https://a.test/?q=a%20b', 'ภาษาไทย \"quoted\"', ',alpha,beta,', 'line', 0)")?
+}
+
+priv fn body_text(res: http.Response) -> str {
+    match res.body {
+        .Text(text) => text.clone(),
+        .Bytes(raw) => std.bytes.to_str(raw) ?? "invalid utf-8",
+        _ => "",
+    }
+}
+
+test "split_tags drops the empty edges" {
+    assert split_tags(",alpha,beta,") == ["alpha", "beta"]
+    assert split_tags(",").len() == 0
+}
+
+test "parse_id accepts digits only" {
+    assert parse_id("42") == .Some(42)
+    assert parse_id("%31%32") == .Some(12)
+    assert parse_id("%zz") == .None
+    assert parse_id("-1") == .None
+    assert parse_id("1a") == .None
+    assert parse_id("") == .None
+    assert parse_id("99999999999999999999") == .None
+}
+
+test "bookmark responses" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        seed()?
+        let found = get_bookmark(1)?
+        assert found.status == 200
+        assert body_text(found) == "{\"status\":0,\"message\":\"Success.\",\"url\":\"https://a.test/?q=a%20b\",\"title\":\"ภาษาไทย \\\"quoted\\\"\",\"tags\":[\"alpha\",\"beta\"],\"description\":\"line\"}"
+        let untitled = get_bookmark(2)?
+        assert body_text(untitled) == "{\"status\":0,\"message\":\"Success.\",\"url\":\"https://b.test\",\"title\":null,\"tags\":[],\"description\":\"\"}"
+        let missing = get_bookmark(3)?
+        assert missing.status == 404
+        assert body_text(missing) == "{\"status\":1,\"message\":\"Bookmark not found.\"}"
+    }
+}
+
+test "bookmark list" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        seed()?
+        let all = list_bookmarks("")?
+        assert all.status == 200
+        assert body_text(all) == "{\"status\":0,\"message\":\"Success.\",\"bookmarks\":[{\"url\":\"https://a.test/?q=a%20b\",\"title\":\"ภาษาไทย \\\"quoted\\\"\",\"tags\":[\"alpha\",\"beta\"],\"description\":\"line\"},{\"url\":\"https://b.test\",\"title\":null,\"tags\":[],\"description\":\"\"}]}"
+        assert list_bookmarks("popup=1&reorder=2")?.status == 200
+        assert list_bookmarks("order=netloc")?.status == 501
+        assert list_bookmarks("popup=1&order")?.status == 501
+        sql.exec_script("DELETE FROM bookmarks")?
+        assert body_text(list_bookmarks("")?) == "{\"status\":0,\"message\":\"Success.\",\"bookmarks\":[]}"
+    }
+}

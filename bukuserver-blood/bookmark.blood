@@ -1,0 +1,109 @@
+namespace bukuserver_blood
+
+/// Success body of `GET /api/bookmarks/<id>`; fields match `entity()` in bukuserver/api.py.
+@derive(std.Json)
+pub struct BookmarkReply {
+    status: i64,
+    message: str,
+    url: str,
+    title: Option<str>,
+    tags: Vec<str>,
+    description: str,
+}
+
+/// One entry of `GET /api/bookmarks`.
+@derive(std.Json)
+pub struct Bookmark {
+    url: str,
+    title: Option<str>,
+    tags: Vec<str>,
+    description: str,
+}
+
+@derive(std.Json)
+pub struct BookmarksReply {
+    status: i64,
+    message: str,
+    bookmarks: Vec<Bookmark>,
+}
+
+@derive(std.Json)
+pub struct MessageReply {
+    status: i64,
+    message: str,
+}
+
+@derive(sql.Row)
+priv struct BookmarkRow {
+    url: str,
+    metadata: Option<str>,
+    tags: str,
+    desc: str,
+}
+
+pub fn split_tags(raw: str) -> Vec<str> {
+    let tags: Vec<str> = []
+    for tag in raw.split(",") {
+        if tag.len() > 0 { tags.push(tag.clone()) }
+    }
+    tags
+}
+
+/// Reads the raw `{id}` path segment: percent-decoded, digits only.
+pub fn parse_id(segment: str) -> Option<i64> {
+    let text: str = ""
+    std.url.decode_segment(segment, mut text) catch { std.Malformed { .. } => return .None }
+    if text.is_empty() { return .None }
+    for i in 0..text.len() {
+        let digit: u8 = text.byte(i)
+        if digit < '0' || digit > '9' { return .None }
+    }
+    let id: i64 = std.num.parse_i64(text) catch {
+        std.Malformed { .. } => return .None,
+        std.Overflow => return .None,
+    }
+    .Some(id)
+}
+
+pub fn get_bookmark(id: i64) -> http.Response
+    needs { sql.Db }
+    fails { sql.Error }
+{
+    let found: Option<BookmarkRow> = sql"SELECT URL AS url, metadata, tags, desc FROM bookmarks WHERE id = $id LIMIT 1".query_opt<BookmarkRow>()?
+    let .Some(row) = move found else {
+        return http.Response.json(404, MessageReply { status: 1, message: "Bookmark not found." })
+    }
+    let BookmarkRow { url, metadata, tags, desc } = move row
+    http.Response.json(200, BookmarkReply {
+        status: 0,
+        message: "Success.",
+        url,
+        title: metadata,
+        tags: split_tags(tags),
+        description: desc,
+    })
+}
+
+/// `order` is refused because `order=netloc` needs a SQL function that only buku.py registers.
+pub fn list_bookmarks(query: str) -> http.Response
+    needs { sql.Db }
+    fails { sql.Error }
+{
+    if has_order(query) {
+        return http.Response.json(501, MessageReply { status: 1, message: "Ordering is not implemented." })
+    }
+    let rows: Vec<BookmarkRow> = sql"SELECT URL AS url, metadata, tags, desc FROM bookmarks ORDER BY id".query_as<BookmarkRow>()?
+    let bookmarks: Vec<Bookmark> = Vec.with_capacity(rows.len())
+    for row in move rows {
+        let BookmarkRow { url, metadata, tags, desc } = move row
+        bookmarks.push(Bookmark { url, title: metadata, tags: split_tags(tags), description: desc })
+    }
+    http.Response.json(200, BookmarksReply { status: 0, message: "Success.", bookmarks })
+}
+
+priv fn has_order(query: str) -> bool {
+    for part in query.split("&") {
+        if part == "order" || part.starts_with("order=") { return true }
+    }
+    false
+}
