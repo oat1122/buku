@@ -1,16 +1,18 @@
 namespace bukuserver_blood
 
-@derive(Eq, Show)
+pub const DEFAULT_PER_PAGE: u64 = 10
+
+@derive(Copy, Eq, Show)
 pub enum UrlRenderMode { Full, Netloc, NetlocTag }
 
-@derive(Eq, Show)
+@derive(Copy, Eq, Show)
 pub enum DbSwitchMode { Disabled, SameDir, SameDirExisting }
 
 /// The BUKUSERVER_* variables; see bukuserver/README.md.
 @derive(Eq, Show)
 pub struct Config {
     db_file: str = "",
-    per_page: u64 = 10,
+    per_page: u64 = DEFAULT_PER_PAGE,
     /// Signs cookies; a random one is made at start when the variable is empty.
     secret_key: str = "",
     url_render_mode: UrlRenderMode = .Full,
@@ -23,6 +25,8 @@ pub struct Config {
     reverse_proxy_path: str = "",
     server_name: str = "",
     theme: str = "default",
+    /// The checkout that holds bukuserver/static and bukuserver-blood/static.
+    static_root: str = ".",
 }
 
 pub shareable service Settings {
