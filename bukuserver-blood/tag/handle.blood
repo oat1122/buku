@@ -1,0 +1,32 @@
+namespace bukuserver_blood
+
+pub fn list_tags() -> http.Response needs { Replies } fails { StoreError } { json_response(200u16, Replies.tags()?) }
+
+pub fn show_tag(segment: str) -> http.Response needs { Replies } fails { StoreError, Refusal } {
+    let name: str = read_tag(segment)?
+    let .Some(uses) = Replies.tag_uses(name)? else { return reply(.TagNotFound) }
+    reply(.Success, [("name", json_text(name)), ("usage_count", "$uses")])
+}
+
+pub fn replace_tag(segment: str, req: http.Request) -> http.Response needs { Store, Replies } fails { StoreError, Refusal } {
+    let name: str = read_tag(segment)?
+    let body: Members = read_json(req)?
+    let problems: Problems = Problems {}
+    let new: Vec<str> = body.required_texts("tags", true, mut problems)
+    if !problems.is_empty() { fail Refusal.Invalid(problems) }
+    if Replies.tag_uses(name)? is .None { return reply(.TagNotFound) }
+    reply_flag(Store.replace_tag(name, new)?)
+}
+
+pub fn remove_tag(segment: str) -> http.Response needs { Store, Replies } fails { StoreError, Refusal } {
+    let name: str = read_tag(segment)?
+    if Replies.tag_uses(name)? is .None { return reply(.TagNotFound) }
+    reply_flag(Store.replace_tag(name, [])?)
+}
+
+/// The tag named by a path segment, in the form it is stored.
+priv fn read_tag(segment: str) -> str fails { Refusal } {
+    let text: str = read_segment(segment)
+    if !is_tag(text) { fail Refusal.Answer(.TagNotValid) }
+    trim_text(lower_text(text))
+}

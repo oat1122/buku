@@ -1,0 +1,47 @@
+namespace bukuserver_blood
+
+/// Names of the databases in the folder of the current one, and which one is served.
+pub fn show_database() -> http.Response needs { Store, std.sys.Fs } {
+    let (folder, file) = split_path(Store.path())
+    let names: str = "["
+    let entries: Vec<std.sys.DirEntry> = std.sys.Fs.list(folder) catch { _ => [] }
+    for entry in entries {
+        if !entry.name.ends_with(".db") || !is_file("$folder/${entry.name}") { continue }
+        if names.len() > 1 { names.push(",") }
+        names.push(json_text(plain_name(entry.name)))
+    }
+    names.push("]")
+    reply(.Success, [("name", json_text(plain_name(file))), ("file", json_text(file)), ("dir", json_text(folder)), ("available", names)])
+}
+
+/// Serves another database of the same folder from now on.
+pub fn switch_database(form: Vec<(str, str)>) -> http.Response needs { Store, Settings, std.sys.Fs } fails { Refusal } {
+    let name: str = first_of(form, "name") ?? ""
+    if trim_text(name).is_empty() {
+        let problems: Problems = Problems {}
+        problems.add("name", REQUIRED)
+        fail Refusal.Invalid(problems)
+    }
+    if name.contains("/") || name.contains("\0") { fail Refusal.Answer(.DbNameNotValid) }
+    let config: Config = Settings.config()
+    let (folder, _) = split_path(Store.path())
+    let path: str = "$folder/$name.db"
+    let may_create: bool = config.db_switch == DbSwitchMode.SameDir && !config.readonly
+    if !may_create && !is_file(path) { return reply(.DbNotFound, [("path", json_text(path))]) }
+    Store.switch(path) catch { _ => return reply(.Failure, [("error", "\"Failed to switch databases.\"")]) }
+    reply(.Success, [("name", json_text(name)), ("path", json_text(path))])
+}
+
+priv fn split_path(path: str) -> (str, str) {
+    let cut: u64 = path.rfind("/") catch { NotFound => return (".", path.clone()) }
+    let folder: str = if cut == 0 { "/" } else { path[0..cut].clone() }
+    let file: str = path[cut + 1..path.len()].clone()
+    (folder, file)
+}
+
+priv fn plain_name(file: str) -> str { if file.ends_with(".db") { file[0..file.len() - 3].clone() } else { file.clone() } }
+
+priv fn is_file(path: str) -> bool needs { std.sys.Fs } {
+    let info: std.sys.Stat = std.sys.Fs.stat(real_path(path)) catch { _ => return false }
+    info.kind == std.sys.FileKind.File
+}

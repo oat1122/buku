@@ -11,4 +11,8 @@ pub service Replies {
     fn found(query: SearchQuery) -> Vec<u8> fails { StoreError }
     /// `GET /api/bookmarks/<first>/<last>`; `.None` when the range is not valid.
     fn range(first: i64, last: i64) -> Option<Vec<u8>> fails { StoreError }
+    /// `GET /api/tags`
+    fn tags() -> Vec<u8> fails { StoreError }
+    /// How many bookmarks have this tag; `.None` when none has.
+    fn tag_uses(name: str) -> Option<u64> fails { StoreError }
 }

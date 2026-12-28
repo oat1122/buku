@@ -1,0 +1,84 @@
+namespace bukuserver_blood
+
+/// Decodes a query string or a form body into names and values, in order. Like werkzeug, it keeps
+/// broken escapes as they are and leaves bytes that are not UTF-8 percent-encoded.
+pub fn read_pairs(raw: [u8]) -> Vec<(str, str)> {
+    let pairs: Vec<(str, str)> = []
+    let at: u64 = 0
+    while at < raw.len() {
+        let end: u64 = std.bytes.find_byte(raw, at, raw.len(), '&')
+        if end > at {
+            let equals: u64 = std.bytes.find_byte(raw, at, end, '=')
+            let name: str = decode_part(raw, at, equals)
+            let value: str = if equals < end { decode_part(raw, equals + 1, end) } else { "" }
+            pairs.push((name, value))
+        }
+        at = end + 1
+    }
+    pairs
+}
+
+priv fn decode_part(raw: [u8], from: u64, to: u64) -> str {
+    let bytes: std.bytes.Bytes = std.bytes.Bytes.with_capacity(to - from)
+    let at: u64 = from
+    while at < to {
+        let byte: u8 = raw[at]
+        if byte == '%' && at + 2 < to && hex_digit(raw[at + 1]) is .Some(high) && hex_digit(raw[at + 2]) is .Some(low) {
+            bytes.push_byte(high * 16 + low)
+            at += 3
+            continue
+        }
+        bytes.push_byte(if byte == '+' { ' ' } else { byte })
+        at += 1
+    }
+    let text: str = bytes.to_str() catch { std.Malformed { .. } => return quote_broken(bytes.view_of()) }
+    text
+}
+
+priv fn hex_digit(byte: u8) -> Option<u8> {
+    if byte >= '0' && byte <= '9' { return .Some(byte - '0') }
+    if byte >= 'a' && byte <= 'f' { return .Some(byte - 'a' + 10) }
+    if byte >= 'A' && byte <= 'F' { return .Some(byte - 'A' + 10) }
+    .None
+}
+
+priv fn quote_broken(bytes: [u8]) -> str {
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    let at: u64 = 0
+    while at < bytes.len() {
+        let next: u64 = std.bytes.utf8_step(bytes, at) catch { std.Malformed { .. } => at }
+        if next > at {
+            out.push_bytes(bytes[at..next])
+            at = next
+        } else {
+            push_escaped(mut out, bytes[at])
+            at += 1
+        }
+    }
+    out.into_str_lossy()
+}
+
+pub fn push_escaped(mut out: std.bytes.Bytes, byte: u8) {
+    out.push_byte('%')
+    out.push_byte(HEX.byte((byte / 16).to_u64()))
+    out.push_byte(HEX.byte((byte % 16).to_u64()))
+}
+
+priv const HEX: str = "0123456789ABCDEF";
+
+pub fn values_of(pairs: Vec<(str, str)>, name: str) -> Vec<str> {
+    let values: Vec<str> = []
+    for pair in pairs { if pair.0 == name { values.push(pair.1.clone()) } }
+    values
+}
+
+pub fn first_of(pairs: Vec<(str, str)>, name: str) -> Option<str> {
+    for pair in pairs { if pair.0 == name { return .Some(pair.1.clone()) } }
+    .None
+}
+
+/// A check box of WTForms: anything but "false" and an empty value turns it on.
+pub fn flag_of(pairs: Vec<(str, str)>, name: str) -> bool {
+    let value: str = first_of(pairs, name) ?? ""
+    value != "" && value != "false"
+}

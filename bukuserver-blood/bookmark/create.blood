@@ -1,0 +1,35 @@
+namespace bukuserver_blood
+
+pub fn create_bookmark(body: Members) -> http.Response needs { Store, Fetch, Settings } fails { StoreError, Refusal } {
+    let added: NewBookmark = read_new(body)?
+    let .Some(id) = add_bookmark(added, Settings.config().fetch_by_ip)? else { return reply(.Failure) }
+    reply(.Success, [("index", "$id")])
+}
+
+/// ApiBookmarkCreateForm of bukuserver/forms.py. Values that validate but cannot be stored fail with
+/// `Failure`, like the insert does in Python.
+priv fn read_new(body: Members) -> NewBookmark fails { Refusal } {
+    let problems: Problems = Problems {}
+    let url: str = match body.field("url") {
+        .Text(text) => text,
+        .Number { text, zero } => if zero { "" } else { text },
+        .Missing | .Empty => "",
+        .Unusable => fail Refusal.WrongShape,
+    }
+    if trim_text(url).is_empty() { problems.add("url", REQUIRED) }
+    let tags: Vec<str> = body.texts("tags", true, mut problems) ?? []
+    if !problems.is_empty() { fail Refusal.Invalid(problems) }
+    let title: Option<str> = match body.field("title") {
+        .Missing => .None,
+        .Text(text) | .Number { text, .. } => .Some(text),
+        .Empty | .Unusable => fail Refusal.Answer(.Failure),
+    }
+    let desc: Option<str> = match body.field("description") {
+        .Missing => .None,
+        .Text(text) => .Some(text),
+        .Number { text, zero } => .Some(if zero { "" } else { text }),
+        .Empty => .Some(""),
+        .Unusable => fail Refusal.Answer(.Failure),
+    }
+    NewBookmark { url, title, tags, desc, fetch: body.flag("fetch") }
+}

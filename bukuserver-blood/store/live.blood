@@ -29,8 +29,21 @@ pub layer LiveStore(file: str): Store, Replies needs { std.sys.Fs } fails { Stor
     fn range(first: i64, last: i64) -> Option<Vec<u8>> fails { StoreError } {
         vault.with { mut v =>
             v.refresh()?
-            if first > last || last > v.snapshot.last_id() { return .None }
+            if first < 1 || first > last || last > v.snapshot.last_id() { return .None }
             .Some(v.snapshot.range_body(first, last))
+        }
+    }
+    fn tags() -> Vec<u8> fails { StoreError } {
+        vault.with { mut v =>
+            v.refresh()?
+            v.snapshot.with_tags { index => index.body.clone() }
+        }
+    }
+    fn tag_uses(name: str) -> Option<u64> fails { StoreError } {
+        vault.with { mut v =>
+            v.refresh()?
+            let uses: u64 = v.snapshot.with_tags { index => index.uses.get(name) ?? 0 }
+            if uses == 0 { .None } else { .Some(uses) }
         }
     }
 
@@ -64,7 +77,7 @@ pub layer LiveStore(file: str): Store, Replies needs { std.sys.Fs } fails { Stor
     fn tag_counts() -> Vec<(str, u64)> fails { StoreError } {
         vault.with { mut v =>
             v.refresh()?
-            v.snapshot.tag_counts()
+            v.snapshot.with_tags { index => index.counts.clone() }
         }
     }
 
@@ -94,7 +107,7 @@ pub layer LiveStore(file: str): Store, Replies needs { std.sys.Fs } fails { Stor
         true
     }
 
-    fn path() -> str { vault.with { mut v => v.path.clone() } }
+    fn path() -> str { vault.with { mut v => v.name.clone() } }
     fn switch(path: str) fails { StoreError } {
         let next: Vault = Vault.open(path)?
         let old: Vault = vault.with { mut v => std.mem.replace(mut v, move next) }

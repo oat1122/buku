@@ -1,0 +1,40 @@
+namespace bukuserver_blood
+
+/// Sends the browser to the edit page of a bookmarked address, or to the page that adds it.
+pub fn open_bookmarklet(query: [u8]) -> http.Response needs { Store, Settings } fails { StoreError } {
+    let pairs: Vec<(str, str)> = read_pairs(query)
+    let url: Option<str> = first_of(pairs, "url")
+    let target: str = Settings.config().reverse_proxy_path.clone()
+    if url is .Some(address) && Store.id_of(address)? is .Some(id) {
+        target.push("/bookmark/edit/?id=$id&")
+    } else {
+        target.push("/bookmark/new/?")
+        push_argument(mut target, "link", url)
+        for name in ["title", "description", "tags", "fetch"] { push_argument(mut target, name, first_of(pairs, name)) }
+    }
+    target.push("popup=True")
+    http.Response.status(302u16).with_header("Location", target)
+}
+
+priv fn push_argument(mut target: str, name: str, value: Option<str>) {
+    let .Some(text) = value else { return }
+    target.push(name)
+    target.push("=")
+    let quoted: std.bytes.Bytes = std.bytes.Bytes.new()
+    for i in 0..text.len() { push_quoted(mut quoted, text.byte(i)) }
+    target.push(quoted.into_str_lossy())
+    target.push("&")
+}
+
+/// Leaves what werkzeug leaves in a query string.
+priv fn push_quoted(mut out: std.bytes.Bytes, byte: u8) {
+    if byte == ' ' {
+        out.push_byte('+')
+        return
+    }
+    let plain: bool = byte >= 'a' && byte <= 'z' || byte >= 'A' && byte <= 'Z' || byte >= '0' && byte <= '9' || match byte {
+        '-' | '.' | '_' | '~' | '!' | '$' | 39 | '(' | ')' | '*' | ',' | '/' | ':' | ';' | '?' | '@' => true,
+        _ => false,
+    }
+    if plain { out.push_byte(byte) } else { push_escaped(mut out, byte) }
+}

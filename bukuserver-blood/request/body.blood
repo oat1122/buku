@@ -1,0 +1,26 @@
+namespace bukuserver_blood
+
+/// Like Flask's request.get_json(), but UTF-8 only.
+pub fn read_json(req: http.Request) -> Members fails { Refusal } {
+    let kind: str = media_type(req)
+    if kind != "application/json" && !(kind.starts_with("application/") && kind.ends_with("+json")) { fail Refusal.NotJson }
+    let body: [u8] = req.body_bytes()
+    let from: u64 = if body.len() >= 3 && body[0] == 0xEF && body[1] == 0xBB && body[2] == 0xBF { 3 } else { 0 }
+    let doc: std.json.Doc = std.json.Doc.parse_bytes_with(body[from..body.len()], std.json.ParseOptions { surrogates: .Reject }) catch {
+        std.json.Bad { .. } => fail Refusal.Answer(.InvalidRequest),
+    }
+    Members.of(doc.to_value())?
+}
+
+/// The fields of a url-encoded form; empty for any other kind of body.
+pub fn read_form(req: http.Request) -> Vec<(str, str)> {
+    if media_type(req) != "application/x-www-form-urlencoded" { return [] }
+    read_pairs(req.body_bytes())
+}
+
+priv fn media_type(req: http.Request) -> str {
+    let header: str = req.header("content-type") ?? ""
+    let end: u64 = header.find(";") ?? header.len()
+    let kind: str = header[0..end].clone()
+    trim_text(kind.lower())
+}

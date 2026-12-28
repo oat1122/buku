@@ -1,0 +1,26 @@
+namespace bukuserver_blood
+
+pub fn remove_bookmark(id: i64) -> http.Response needs { Store } fails { StoreError } {
+    if Store.delete([id])? == 0 { reply(.BookmarkNotFound) } else { reply(.Success) }
+}
+
+pub fn remove_range(first: i64, last: i64) -> http.Response needs { Store } fails { StoreError } {
+    if !is_range(first, last)? { return reply(.RangeNotValid) }
+    let ids: Vec<i64> = []
+    for id in first..=last { ids.push(id) }
+    let _ = Store.delete(ids)?
+    reply(.Success)
+}
+
+/// Deletes what a search finds; the search arrives as a form.
+pub fn remove_found(form: Vec<(str, str)>) -> http.Response needs { Store } fails { StoreError, Refusal } {
+    let ids: Vec<i64> = []
+    for row in Store.search(read_search(form)?)? { ids.push(row.id) }
+    let deleted: u64 = if ids.is_empty() { 0 } else { Store.delete(ids)? }
+    reply(.Success, [("deleted", "$deleted")])
+}
+
+pub fn remove_all() -> http.Response needs { Store } fails { StoreError } {
+    Store.clear()?
+    reply(.Success)
+}

@@ -1,6 +1,6 @@
 namespace bukuserver_blood
 
-priv const SUCCESS: str = "{\"status\":0,\"message\":\"Success.\",";
+pub const SUCCESS: str = "{\"status\":0,\"message\":\"Success.\",";
 
 /// The whole table in id order, with its JSON written once.
 /// `list` is the body of `GET /api/bookmarks`; the object of row `i` is `list[starts[i]..stops[i]]`.
@@ -9,7 +9,9 @@ pub struct Snapshot {
     list: std.bytes.Bytes,
     starts: Vec<u64>,
     stops: Vec<u64>,
+    /// Built on first use.
     texts: Option<SearchTexts> = .None,
+    tags: Option<TagIndex> = .None,
 }
 
 pub fn Snapshot.new(move rows: Vec<Record>) -> Snapshot {
@@ -129,15 +131,11 @@ pub fn Snapshot.pick(snapshot: Snapshot, positions: Vec<u64>) -> Vec<Record> {
     rows
 }
 
-/// Port of search_tag() in bukuserver/api.py: every tag with its use count, sorted by name.
-pub fn Snapshot.tag_counts(snapshot: Snapshot) -> Vec<(str, u64)> {
-    let counts: Map<str, u64> = Map.new()
-    for i in 0..snapshot.rows.len() {
-        for tag in snapshot.rows[i].tags.split(",") {
-            if !tag.is_empty() { counts.insert(tag.clone(), (counts.get(tag) ?? 0) + 1) }
-        }
-    }
-    let sorted: Vec<(str, u64)> = counts.entries()
-    sorted.sort_by { (a: (str, u64), b: (str, u64)) -> Ordering => std.text.cmp(a.0, b.0) }
-    sorted
+/// Runs `read` on the tag index, which is built on first use.
+pub fn Snapshot.with_tags<R>(mut snapshot: Snapshot, read: |TagIndex| -> R) -> R {
+    if snapshot.tags is .Some(index) { return read(index) }
+    let index: TagIndex = TagIndex.new(snapshot.rows)
+    let result: R = read(index)
+    snapshot.tags = .Some(move index)
+    result
 }

@@ -1,0 +1,107 @@
+namespace bukuserver_blood
+
+/// Registers the REST API under route ids 0 to 59.
+pub fn api_routes(mut b: http.RouterBuilder, db_switch: DbSwitchMode) fails { http.RouteConflict } {
+    b.add(.Get, "/api/tags", 0u32)?
+    b.add(.Get, "/api/tags/", 1u32)?
+    b.add(.Get, "/api/tags/{tag}", 2u32)?
+    b.add(.Put, "/api/tags/{tag}", 3u32)?
+    b.add(.Delete, "/api/tags/{tag}", 4u32)?
+    b.add(.Get, "/api/bookmarks", 10u32)?
+    b.add(.Post, "/api/bookmarks", 11u32)?
+    b.add(.Delete, "/api/bookmarks", 12u32)?
+    b.add(.Get, "/api/bookmarks/{id}", 20u32)?
+    b.add(.Put, "/api/bookmarks/{id}", 21u32)?
+    b.add(.Delete, "/api/bookmarks/{id}", 22u32)?
+    b.add(.Get, "/api/bookmarks/{id}/tiny", 23u32)?
+    b.add(.Get, "/api/bookmarks/{first}/{last}", 30u32)?
+    b.add(.Put, "/api/bookmarks/{first}/{last}", 31u32)?
+    b.add(.Delete, "/api/bookmarks/{first}/{last}", 32u32)?
+    b.add(.Get, "/api/bookmarks/search", 40u32)?
+    b.add(.Delete, "/api/bookmarks/search", 41u32)?
+    b.add(.Post, "/api/bookmarks/reorder", 42u32)?
+    b.add(.Get, "/bookmarklet", 50u32)?
+    if db_switch != DbSwitchMode.Disabled {
+        b.add(.Get, "/api/current_db", 51u32)?
+        b.add(.Post, "/api/current_db", 52u32)?
+    }
+}
+
+/// Answers a request that matched one of `api_routes`.
+pub fn api_handle(mut req: http.Request) -> http.Response
+    needs { Store, Replies, Fetch, Settings, std.tasks.Tasks, std.sys.Fs, std.sys.Stdio }
+{
+    try {
+        if req.method() != http.Method.Get && req.method() != http.Method.Head {
+            if Settings.config().readonly && req.route_id() != 52u32 { return reply(.ReadOnly) }
+            return write_route(req)?
+        }
+        read_route(req)?
+    } catch {
+        StoreError.BadPattern { pattern } => {
+            let problems: Problems = Problems {}
+            problems.add("keywords", "Unsupported regular expression: $pattern")
+            refuse_input(problems)
+        }
+        StoreError.Duplicate => reply(.Failure),
+        StoreError.Database { detail } => reply_broken(detail),
+        Refusal.Answer(outcome) => reply(outcome),
+        Refusal.Invalid(problems) => refuse_input(problems),
+        Refusal.NotJson => http.Response.status(415u16),
+        Refusal.WrongShape => http.Response.status(500u16),
+    }
+}
+
+/// SQLite failed: the client learns that, the log gets the reason.
+priv fn reply_broken(detail: str) -> http.Response needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln("error: database: $detail")
+    http.Response.status(500u16)
+}
+
+priv fn read_route(req: http.Request) -> http.Response
+    needs { Store, Replies, Settings, std.sys.Fs }
+    fails { StoreError, Refusal }
+{
+    match req.route_id() {
+        0 | 1 => list_tags()?,
+        2 => show_tag(req.param(0) ?? "")?,
+        10 => list_bookmarks(req.query())?,
+        40 => search_bookmarks(req.query())?,
+        50 => open_bookmarklet(req.query())?,
+        51 => show_database(),
+        20 => if id_param(req, 0) is .Some(id) { show_bookmark(id)? } else { no_route() },
+        23 => if id_param(req, 0) is .Some(_) { reply(.Removed) } else { no_route() },
+        30 => if range_param(req) is .Some(ids) { show_range(ids.0, ids.1)? } else { no_route() },
+        _ => no_route(),
+    }
+}
+
+priv fn write_route(req: http.Request) -> http.Response
+    needs { Store, Replies, Fetch, Settings, std.tasks.Tasks, std.sys.Fs }
+    fails { StoreError, Refusal }
+{
+    match req.route_id() {
+        3 => replace_tag(req.param(0) ?? "", req)?,
+        4 => remove_tag(req.param(0) ?? "")?,
+        11 => create_bookmark(read_json(req)?)?,
+        12 => remove_all()?,
+        41 => remove_found(read_form(req))?,
+        42 => reorder_bookmarks(read_json(req)?)?,
+        52 => switch_database(read_form(req))?,
+        21 => if id_param(req, 0) is .Some(id) { edit_bookmark(id, read_json(req)?)? } else { no_route() },
+        22 => if id_param(req, 0) is .Some(id) { remove_bookmark(id)? } else { no_route() },
+        31 => if range_param(req) is .Some(ids) { edit_range(ids.0, ids.1, req)? } else { no_route() },
+        32 => if range_param(req) is .Some(ids) { remove_range(ids.0, ids.1)? } else { no_route() },
+        _ => no_route(),
+    }
+}
+
+priv fn no_route() -> http.Response { http.Response.status(404u16) }
+
+priv fn id_param(req: http.Request, at: u64) -> Option<i64> { parse_id(req.param(at) ?? "") }
+
+priv fn range_param(req: http.Request) -> Option<(i64, i64)> {
+    let .Some(first) = id_param(req, 0) else { return .None }
+    let .Some(last) = id_param(req, 1) else { return .None }
+    .Some((first, last))
+}

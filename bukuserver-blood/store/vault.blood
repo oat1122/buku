@@ -3,6 +3,8 @@ namespace bukuserver_blood
 /// The open database and what was last read from it.
 pub linear struct Vault {
     db: bsqlite.Database,
+    /// As given; `path` has symbolic links followed.
+    name: str,
     path: str,
     log_path: str,
     inode: u64,
@@ -20,7 +22,7 @@ pub fn Vault.open(path: str) -> Vault needs { std.sys.Fs } fails { StoreError } 
     let log_path: str = "$real-wal"
     let .Some(stamp) = stamp_of(real, log_path) else { fail file_gone(real) }
     let rows: Vec<Record> = read_rows(mut db) catch { e => fail sql_failed(e) }
-    Vault { db, path: real, log_path, inode: stamp.inode, stamp, snapshot: Snapshot.new(move rows), words: WordTable.new(), direct_reads: 0 }
+    Vault { db, name: path.clone(), path: real, log_path, inode: stamp.inode, stamp, snapshot: Snapshot.new(move rows), words: WordTable.new(), direct_reads: 0 }
 }
 
 pub fn Vault.close(move vault: Vault) needs { std.sys.Fs } {

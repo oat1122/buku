@@ -1,0 +1,117 @@
+namespace bukuserver_blood
+
+pub const REQUIRED: str = "This field is required.";
+
+/// A JSON member as a WTForms text field sees it. Numbers and booleans carry the text SQLite stores
+/// for them; `zero` marks the ones Python treats as empty.
+@derive(Eq, Show)
+pub enum Field {
+    Missing,
+    Text(str),
+    Number { text: str, zero: bool },
+    /// `[]` or `{}`
+    Empty,
+    /// A value that cannot be stored: a filled list or object, or an integer beyond 64 bits.
+    Unusable,
+}
+
+/// The members of a request body; `null`, `[]` and `""` count as an object without members.
+pub struct Members { value: std.json.Value }
+
+pub fn Members.of(value: std.json.Value) -> Members fails { Refusal } {
+    let usable: bool = match value {
+        .Object { .. } | .Null => true,
+        .List { items } => items.len() == 0,
+        .Str { value } => value.is_empty(),
+        .Bool { .. } | .Number { .. } => false,
+    }
+    if !usable { fail Refusal.WrongShape }
+    Members { value: value.clone() }
+}
+
+pub fn Members.is_object(members: Members) -> bool { members.value is .Object { .. } }
+
+/// `.None` when the member is missing or null.
+pub fn Members.get(members: Members, name: str) -> Option<std.json.Value> {
+    let found: std.json.Value = members.value.get(name) catch { NotFound => return .None }
+    if found is .Null { .None } else { .Some(found) }
+}
+
+pub fn Members.field(members: Members, name: str) -> Field {
+    let .Some(value) = members.get(name) else { return .Missing }
+    match value {
+        .Null => Field.Missing,
+        .Str { value } => Field.Text(value.clone()),
+        .Bool { value } => Field.Number { text: if value { "1" } else { "0" }, zero: !value },
+        .Number { value } => number_field(value.text),
+        .List { items } => if items.len() == 0 { Field.Empty } else { Field.Unusable },
+        .Object { keys, .. } => if keys.len() == 0 { Field.Empty } else { Field.Unusable },
+    }
+}
+
+priv fn number_field(text: str) -> Field {
+    if !text.contains(".") && !text.contains("e") && !text.contains("E") {
+        let whole: i64 = std.num.parse_i64(text) catch { _ => return .Unusable }
+        return Field.Number { text: "$whole", zero: whole == 0 }
+    }
+    let real: f64 = std.num.parse_f64(text) catch { _ => return .Unusable }
+    if real == 0.0 { return Field.Number { text: "0.0", zero: true } }
+    let shown: str = ""
+    std.text.push_f64_shortest(mut shown, real)
+    if !shown.contains(".") { shown.push(".0") }
+    Field.Number { text: shown, zero: false }
+}
+
+/// A check box: every value but "false" and the ones Python treats as false turns it on.
+pub fn Members.flag(members: Members, name: str) -> bool {
+    match members.field(name) {
+        .Missing | .Empty => false,
+        .Text(text) => !text.is_empty(),
+        .Number { zero, .. } => !zero,
+        .Unusable => true,
+    }
+}
+
+/// A list of strings; `.None` when missing, null or not valid. `check_tags` also applies the rules for tag names.
+pub fn Members.texts(members: Members, name: str, check_tags: bool, mut problems: Problems) -> Option<Vec<str>> {
+    let .Some(value) = members.get(name) else { return .None }
+    let .List { items } = value else {
+        problems.add(name, "Invalid input.")
+        return .None
+    }
+    let texts: Vec<str> = []
+    let notes: str = "["
+    let broken: bool = false
+    for i in 0..items.len() {
+        if i > 0 { notes.push(",") }
+        if items.get(i) is .Str { value: text } {
+            if check_tags && !is_tag(text) {
+                notes.push("[\"Invalid input.\"]")
+                broken = true
+            } else {
+                notes.push("[]")
+                texts.push(text.clone())
+            }
+        } else {
+            notes.push("[\"The value must be a string.\"]")
+            broken = true
+        }
+    }
+    if broken {
+        notes.push("]")
+        problems.add_json(name, notes)
+        return .None
+    }
+    .Some(texts)
+}
+
+/// Like `texts`, for a field that must hold at least one item.
+pub fn Members.required_texts(members: Members, name: str, check_tags: bool, mut problems: Problems) -> Vec<str> {
+    let before: u64 = problems.fields.len()
+    let texts: Vec<str> = members.texts(name, check_tags, mut problems) ?? []
+    if texts.is_empty() && problems.fields.len() == before { problems.add(name, REQUIRED) }
+    texts
+}
+
+/// TAG_RE of bukuserver/forms.py: no comma, and not only blanks.
+pub fn is_tag(text: str) -> bool { !text.contains(",") && !trim_text(text).is_empty() }
