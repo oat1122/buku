@@ -1,0 +1,136 @@
+namespace bukuserver_blood
+
+/// A store in memory for the page tests; `search` finds one keyword in URL or title.
+priv layer FakeStore(move start: Vec<Record>): Store {
+    let held: std.sync.Mutex<Vec<Record>> = std.sync.Mutex.new(move start)
+    defer forget_rows(move held)
+
+    fn all(order: Vec<str>) -> Vec<Record> fails { StoreError } {
+        let rows: Vec<Record> = held.with { mut rows => rows.clone() }
+        if order.get_cloned(0) == .Some("-title") { rows.sort_by({ a, b => (b.title.clone() ?? "").cmp(a.title.clone() ?? "") }) }
+        rows
+    }
+    fn search(query: SearchQuery) -> Vec<Record> fails { StoreError } {
+        let wanted: str = query.keywords[0].clone()
+        if query.regex && wanted == "(" { fail .BadPattern { pattern: wanted } }
+        held.with { mut rows => [row.clone() for row in rows if row.url.contains(wanted) || (row.title.clone() ?? "").contains(wanted)] }
+    }
+    fn by_id(id: i64) -> Option<Record> fails { StoreError } {
+        held.with { mut rows => rows.find({ row => row.id == id }) }
+    }
+    fn id_of(url: str) -> Option<i64> fails { StoreError } {
+        held.with { mut rows => if rows.find({ row => row.url == url }) is .Some(row) { .Some(row.id) } else { .None } }
+    }
+    fn max_id() -> i64 fails { StoreError } { held.with { mut rows => rows.len().to_i64() } }
+    fn tag_counts() -> Vec<(str, u64)> fails { StoreError } { held.with { mut rows => count_tags(rows) } }
+    fn insert(url: str, title: str, tags: Vec<str>, desc: str) -> i64 fails { StoreError } {
+        held.with { mut rows =>
+            let id: i64 = rows.len().to_i64() + 1
+            let stored: str = stored_tags(normal_tags(tags))
+            rows.push(Record { id, url: url.clone(), title: .Some(title.clone()), tags: stored, desc: desc.clone(), flags: 0 })
+            id
+        }
+    }
+    fn update(id: i64, change: Change) -> bool fails { StoreError } {
+        held.with { mut rows =>
+            for i in 0..rows.len() {
+                if change.url == .Some(rows[i].url.clone()) && rows[i].id != id { fail .Duplicate }
+            }
+            for i in 0..rows.len() {
+                if rows[i].id == id { rows[i] = changed_row(rows[i], change) }
+            }
+            true
+        }
+    }
+    fn delete(ids: Vec<i64>) -> u64 fails { StoreError } {
+        held.with { mut rows =>
+            let before: u64 = rows.len()
+            rows.retain({ row => !ids.contains(row.id) })
+            for i in 0..rows.len() { rows[i].id = i.to_i64() + 1 }
+            before - rows.len()
+        }
+    }
+    fn clear() fails { StoreError } { held.with { mut rows => rows.clear() } }
+    fn swap(first: i64, second: i64) -> bool fails { StoreError } {
+        held.with { mut rows =>
+            for i in 0..rows.len() {
+                let id: i64 = rows[i].id
+                rows[i].id = if id == first { second } else if id == second { first } else { id }
+            }
+            rows.sort_by({ a, b => a.id.cmp(b.id) })
+            true
+        }
+    }
+    fn reorder(order: Vec<str>) fails { StoreError } {
+        held.with { mut rows =>
+            if order.get_cloned(0) == .Some("-title") { rows.reverse() }
+            for i in 0..rows.len() { rows[i].id = i.to_i64() + 1 }
+        }
+    }
+    fn replace_tag(old: str, new: Vec<str>) -> bool fails { StoreError } {
+        if new.len() == 1 && new[0] == old { return false }
+        held.with { mut rows =>
+            for i in 0..rows.len() {
+                let names: Vec<str> = split_tags(rows[i].tags)
+                if names.contains(old) {
+                    names.retain({ name => name != old })
+                    names.append_cloned(new)
+                    rows[i].tags = stored_tags(normal_tags(names))
+                }
+            }
+            true
+        }
+    }
+    fn path() -> str { "/data/fake.db" }
+    fn switch(_path: str) fails { StoreError } { () }
+}
+
+priv fn forget_rows(move held: std.sync.Mutex<Vec<Record>>) { let _ = std.sync.Mutex.into_inner(move held) }
+
+priv fn count_tags(rows: [Record]) -> Vec<(str, u64)> {
+    let counts: Vec<(str, u64)> = []
+    let names: Vec<str> = []
+    for i in 0..rows.len { names.append_cloned(split_tags(rows[i].tags)) }
+    for name in normal_tags(names) { counts.push((name.clone(), [n.clone() for n in names if n == name].len())) }
+    counts
+}
+
+priv fn changed_row(row: Record, change: Change) -> Record {
+    let tags: str = if change.tags is .Set(names) { stored_tags(names) } else { row.tags.clone() }
+    let url: str = change.url.clone() ?? row.url.clone()
+    Record { url, title: change.title.clone(), desc: change.desc.clone() ?? "", tags, ..row.clone() }
+}
+
+/// Every page is titled "Fetched".
+priv layer FakeFetch: Fetch {
+    fn page(url: str, _options: FetchOptions) -> Page {
+        Page { url: url.clone(), title: "Fetched", keywords: "found", status: .Some(200) }
+    }
+}
+
+/// The pages alone, as main wires them.
+priv layer WebOnly: http.App
+    needs { Store, Fetch, Settings, std.sys.Clock, std.sys.Fs, std.sys.Random, std.sys.Stdio, std.tasks.Tasks }
+{
+    fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } { web_routes(mut b)? }
+    fn handle(mut req: http.Request) -> http.Response {
+        if http.unmatched_response(req) is .Some(res) { return res }
+        web_handle(mut req)
+    }
+}
+
+/// Three bookmarks: with tags, without a title, and one that only runs a script.
+priv fn sample_store() -> Vec<Record> {
+    [
+        Record { id: 1, url: "https://a.test/one", title: .Some("First <b>"), tags: ",news,todo,", desc: "about one", flags: 0 },
+        Record { id: 2, url: "https://b.test/two", title: .Some(""), tags: ",todo,", desc: "", flags: 0 },
+        Record { id: 3, url: "javascript:alert('x')", title: .Some("Script"), tags: ",", desc: "", flags: 0 },
+    ]
+}
+
+priv fn body_of(res: http.Response) -> str {
+    match res.body {
+        .Text(text) => text.clone(),
+        _ => "",
+    }
+}

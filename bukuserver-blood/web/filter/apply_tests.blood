@@ -1,0 +1,70 @@
+namespace bukuserver_blood
+
+priv fn sample_rows() -> Vec<Record> {
+    let rows: Vec<(str, Option<str>, str)> = [
+        ("https://a.test/x", .Some("Alpha"), ",one,two,"), ("b.test/y", .Some("Beta"), ","), ("javascript:void(0)", .None, ",two,"),
+        ("https://a.test/z", .Some("Alpha beta"), ",one,three,two words,"),
+    ]
+    let records: Vec<Record> = []
+    for (url, title, tags) in rows {
+        let id: i64 = records.len().to_i64() + 1
+        records.push(Record { id, url: url.clone(), title: title.clone(), tags: tags.clone(), desc: "", flags: 0 })
+    }
+    records
+}
+
+priv fn kept_ids(query: str) -> Vec<i64> {
+    let kinds = bookmark_filters()
+    let rows = sample_rows()
+    filter_bookmarks(mut rows, read_filters(http.Form.parse(query), kinds).active, kinds)
+    [row.id for row in rows]
+}
+
+test "id filters" {
+    assert kept_ids("flt0_id_equals=2") == [2]
+    assert kept_ids("flt0_id_not_equals=2") == [1, 3, 4]
+    assert kept_ids("flt0_id_in_list=4,1,9") == [1, 4]
+    assert kept_ids("flt0_id_not_in_list=4,1") == [2, 3]
+    assert kept_ids("flt0_id_greater_than=2") == [3, 4]
+    assert kept_ids("flt0_id_smaller_than=2") == [1]
+    assert kept_ids("flt0_id_top_x=1&flt1_id_bottom_x=9") == [4]
+    assert kept_ids("flt0_id_bottom_x=2") == [1, 2]
+    assert kept_ids("flt0_id_top_x=-1") == [2, 3, 4]
+    assert kept_ids("flt0_id_top_x=0") == []
+}
+
+test "text filters" {
+    assert kept_ids("flt0_url_netloc_match=a.test") == [1, 4]
+    assert kept_ids("flt0_url_netloc_match=b.test") == [2]
+    assert kept_ids("flt0_url_netloc_match=") == [3]
+    assert kept_ids("flt0_url_contains=/&flt1_url_not_contains=a.test") == [2]
+    assert kept_ids("flt0_title_equals=Alpha") == [1]
+    assert kept_ids("flt0_title_equals=") == [3]
+    assert kept_ids("flt0_title_in_list=Alpha,+Beta") == [1, 2]
+    assert kept_ids("flt0_title_not_in_list=Alpha,Beta") == [3, 4]
+}
+
+test "tag filters" {
+    assert kept_ids("flt0_tags_contain=two") == [1, 3]
+    assert kept_ids("flt0_tags_contain=two+words") == [4]
+    assert kept_ids("flt0_tags_not_contain=one") == [2, 3]
+    assert kept_ids("flt0_tags_number_equal=0") == [2]
+    assert kept_ids("flt0_tags_number_not_equal=2") == [2, 3, 4]
+    assert kept_ids("flt0_tags_number_greater_than=1") == [1, 4]
+    assert kept_ids("flt0_tags_number_smaller_than=2") == [2, 3]
+}
+
+priv fn kept_names(query: str) -> str {
+    let kinds = tag_filters()
+    let rows: Vec<(str, u64)> = [("", 1), ("a", 5), ("ab", 5), ("b", 2), ("c", 1), ("d", 1)]
+    filter_tags(mut rows, read_filters(http.Form.parse(query), kinds).active, kinds)
+    std.text.join([row.0.clone() for row in rows], " ")
+}
+
+test "tag page filters" {
+    assert kept_names("flt0_name_contains=a") == "a ab"
+    assert kept_names("flt0_usagecount_top_x=2") == "a ab b"
+    assert kept_names("flt0_usagecount_bottom_x=1") == " c d"
+    assert kept_names("flt0_usagecount_top_most_common=2") == " a ab c d"
+    assert kept_names("flt0_usagecount_in_list=2,5&flt1_name_not_equals=a") == "ab b"
+}

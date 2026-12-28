@@ -1,0 +1,22 @@
+namespace bukuserver_blood
+
+// the tests run in bukuserver-blood/, one folder below the static root
+test "static files come from both folders and nothing outside them is served" {
+    provide { FixedSettings(Config { static_root: ".." }), FakeStore([]), OnDisk } {
+        let page_script = http.call(.Get, "/static/pages/popup.js", "", "")
+        assert page_script.status == 200
+        assert page_script.header("cache-control") == .Some("no-cache")
+        assert http.call(.Get, "/static/bukuserver/css/list.css", "", "").status == 200
+        assert http.call(.Get, "/static/admin/admin/css/bootstrap4/admin.css", "", "").status == 200
+        for target in [
+            "/static/pages/../../config.blood", "/static/pages/%2e%2e/%2e%2e/config.blood", "/static/pages/..%2f..%2fconfig.blood",
+            "/static/pages//etc/passwd", "/static/pages/", "/static/pages", "/static/other/popup.js", "/static/pages/none.js",
+        ] {
+            assert http.call(.Get, target, "", "").status >= 400
+        }
+    }
+}
+
+priv layer OnDisk = {
+    FakeFetch, std.sys.SystemFs, std.tasks.Tasks.Deterministic, std.sys.Clock.Fixed, std.sys.Random.Fixed, std.sys.Stdio.Null, WebOnly,
+}
