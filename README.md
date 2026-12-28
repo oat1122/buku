@@ -103,13 +103,21 @@ A change is saved to the file before the server says it worked. I tested that by
 You need [Blood](https://blood-lang.org/) 0.0.23. I have only run this on a Mac with Apple silicon. Build the server:
 
 ```bash
-mkdir -p bench/work && cd bukuserver-blood && ~/.blood/bin/blood build -o ../bench/work/bukuserver_blood && cd ..
+mkdir -p bench/work
+cd bukuserver-blood
+~/.blood/bin/blood pkg fetch
+~/.blood/bin/blood build \
+  -o ../bench/work/bukuserver_blood
+cd ..
 ```
 
 Start it on a copy of your bookmarks:
 
 ```bash
-cp ~/.local/share/buku/bookmarks.db /tmp/try.db && BUKUSERVER_DB_FILE=/tmp/try.db bench/work/bukuserver_blood 5001
+cp ~/.local/share/buku/bookmarks.db \
+  /tmp/try.db
+BUKUSERVER_DB_FILE=/tmp/try.db \
+  bench/work/bukuserver_blood 5001
 ```
 
 Then open <http://127.0.0.1:5001>. Settings and the details are in [its own README](./bukuserver-blood/README.md) (in Thai).

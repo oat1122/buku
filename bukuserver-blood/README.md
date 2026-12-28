@@ -13,6 +13,7 @@ server ตัวเดียวที่ทำงานแทน `bukuserver/` �
 build ครั้งแรก (สั่งใน `bukuserver-blood/`):
 
 ```bash
+~/.blood/bin/blood pkg fetch
 ~/.blood/bin/blood build -o ../bench/work/bukuserver_blood
 ```
 
