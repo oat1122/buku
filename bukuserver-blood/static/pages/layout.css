@@ -1,0 +1,17 @@
+/* current DB name in the navbar */
+.dbname {font-weight: bold;  font-family: monospace;  cursor: help}
+.dbname.dbselector {cursor: pointer}
+.navbar-brand .dbname {font-size: medium}
+body:not(.popup) .navbar-brand {text-align: center}
+body.popup .navbar-brand .dbname, body:not(.popup) .popup.dbname {display: none}
+.popup.dbname {float: right;  font-size: smaller;  line-height: 2.2}
+body:not(.popup) .navbar-brand:is(:hover, .db-param) {padding-top: 0;  padding-bottom: 0;  margin-top: -.625rem;  margin-bottom: -.625rem}
+body:not(.popup) .navbar-brand:not(:hover):not(.db-param) .dbname {display: none}
+
+/* pages opened by the bookmarklet */
+.popup a.navbar-brand {pointer-events: none}
+.popup #admin-navbar-collapse {display: block}
+.popup :is(.navbar-nav, .navbar-toggler) {display: none}
+.popup .nav-tabs :is(:first-child, :nth-child(2)) > .nav-link:not(.active) {display: none}
+
+.tooltip-inner {text-align: left;  white-space: pre;  max-width: 600px}
