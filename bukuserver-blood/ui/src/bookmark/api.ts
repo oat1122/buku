@@ -5,13 +5,13 @@ export type Answer = { bookmarks: Bookmark[]; ms: number }
 
 const MESSAGES: Record<number, string> = {
   403: 'server เปิดแบบอ่านอย่างเดียว จึงแก้ไขไม่ได้',
-  404: 'ไม่พบลิงก์นี้แล้ว อาจถูกลบจากที่อื่น ลองโหลดหน้านี้ใหม่',
+  404: 'ไม่พบลิงก์นี้แล้ว อาจเพิ่งถูกลบจากที่อื่น',
   409: 'บันทึกไม่ได้ ลิงก์นี้มีอยู่แล้ว',
   422: 'server ไม่รับข้อมูลนี้ ตรวจลิงก์กับแท็กอีกครั้ง',
 }
 
-export async function listBookmarks(signal?: AbortSignal): Promise<Answer> {
-  return read('bookmarks?order=id', signal)
+export async function listBookmarks(): Promise<Answer> {
+  return read('bookmarks?order=id')
 }
 
 /** Every word must appear somewhere in the address, title, tags or description. */
@@ -35,22 +35,25 @@ export async function addBookmark(draft: Draft, fetchPage: boolean): Promise<voi
   })
 }
 
-export async function editBookmark(bookmark: Bookmark, draft: Draft): Promise<void> {
-  await checkUnmoved(bookmark)
-  await write('PUT', `bookmarks/${bookmark.id}`, draft)
+export async function editBookmark(bookmark: Bookmark, changes: Partial<Draft>): Promise<void> {
+  await write('PUT', `bookmarks/${await currentId(bookmark)}`, changes)
 }
 
 export async function deleteBookmark(bookmark: Bookmark): Promise<void> {
-  await checkUnmoved(bookmark)
-  await write('DELETE', `bookmarks/${bookmark.id}`)
+  await write('DELETE', `bookmarks/${await currentId(bookmark)}`)
 }
 
-/** Ids shift when `buku` or another tab deletes something: never change a bookmark that is not the one on screen. */
-async function checkUnmoved(bookmark: Bookmark): Promise<void> {
-  const response = await send(`bookmarks/${bookmark.id}`, {})
-  const now: unknown = await response.json()
-  const url = typeof now === 'object' && now !== null && 'url' in now ? now.url : undefined
-  if (url !== bookmark.url) throw new Error('รายการถูกแก้จากที่อื่น จึงยังไม่ได้เปลี่ยนอะไร โหลดหน้านี้ใหม่แล้วลองอีกครั้ง')
+/** Ids shift when anything is deleted, also by the `buku` command; the address is unique, so it decides. */
+async function currentId({ id, url }: Bookmark): Promise<number> {
+  const response = await request(`bookmarks/${id}`)
+  if (response.ok) {
+    const body: unknown = await response.json()
+    if (typeof body === 'object' && body !== null && 'url' in body && body.url === url) return id
+  }
+  const { bookmarks } = await listBookmarks()
+  const found = bookmarks.find((bookmark) => bookmark.url === url)
+  if (!found) throw new Error('ลิงก์นี้ถูกลบหรือถูกเปลี่ยนจากที่อื่นไปแล้ว ถ้ายังต้องการ ให้กด "เพิ่มลิงก์" เพื่อเก็บใหม่')
+  return found.id
 }
 
 async function read(path: string, signal?: AbortSignal): Promise<Answer> {
@@ -66,10 +69,14 @@ async function write(method: 'POST' | 'PUT' | 'DELETE', path: string, body?: obj
 }
 
 async function send(path: string, init: RequestInit): Promise<Response> {
-  const response = await fetch(`../api/${path}`, init).catch((error: unknown) => {
-    if (error instanceof DOMException && error.name === 'AbortError') throw error
-    throw new Error('ติดต่อ server ไม่ได้ ตรวจว่า server ยังเปิดอยู่', { cause: error })
-  })
+  const response = await request(path, init)
   if (!response.ok) throw new Error(MESSAGES[response.status] ?? `server ตอบผิดพลาด (${response.status})`)
   return response
+}
+
+async function request(path: string, init?: RequestInit): Promise<Response> {
+  return fetch(`../api/${path}`, init).catch((error: unknown) => {
+    if (error instanceof DOMException && error.name === 'AbortError') throw error
+    throw new Error('ติดต่อ server ไม่ได้', { cause: error })
+  })
 }

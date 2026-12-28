@@ -129,6 +129,7 @@ pub layer LiveStore(file: str): Store, Replies needs { std.sys.Fs } fails { Stor
     }
 
     fn path() -> str { vault.with { mut v => v.name.clone() } }
+    fn version() -> str { vault.with { mut v => std.text.show(stamp_of(v.path, v.log_path)) } }
     fn switch(path: str) fails { StoreError } {
         let next: Vault = Vault.open(path)?
         let old: Vault = vault.with { mut v => std.mem.replace(mut v, move next) }

@@ -2,14 +2,14 @@ namespace bukuserver_blood
 
 /// Answers on the event loop; the routes marked `SLOW` go to `SlowSite` instead.
 pub layer Site: http.Exchange
-    needs { Store, Replies, Fetch, Settings, std.tasks.Tasks, std.sys.Clock, std.sys.Fs, std.sys.Random, std.sys.Stdio }
+    needs { Store, Replies, Fetch, Settings, http.SseHub, std.tasks.Tasks, std.sys.Clock, std.sys.Fs, std.sys.Random, std.sys.Stdio }
 {
     fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
         api_routes(mut b)?
         web_routes(mut b)?
     }
 
-    fn handle(_meta: http.RequestMeta, mut req: http.Request, _body: http.CompletedBody) -> http.Outcome {
+    fn handle(meta: http.RequestMeta, mut req: http.Request, _body: http.CompletedBody) -> http.Outcome {
         if route_of(req) == http.NO_ROUTE && http.unmatched_response(req) is .Some(res) {
             let allowed: Option<str> = res.header("allow")
             if req.method() == http.Method.Options && allowed is .Some(methods) {
@@ -17,6 +17,7 @@ pub layer Site: http.Exchange
             }
             return .Reply(res)
         }
+        if web_route(own_route_id(req)) == .Some(.AppChanges) { return watch_changes(meta.conn_id) }
         .Reply(answer(mut req))
     }
 }
@@ -58,7 +59,7 @@ pub fn main() -> u8 {
             provide {
                 http.DnsLookup, http.Client.Reactor(web_transport()), http.Client.DecompressWith(web_encodings()),
                 HttpFetch(std.sys.Env.var_non_empty("https_proxy")), FixedSettings(config), LiveStore(config.db_file),
-                http.SseHub.None, http.PipeLane.None, http.Ticker.None, SlowSite, Site,
+                http.SseHub.Memory(http.SseHubConfig {}), http.PipeLane.None, ChangeTicker, SlowSite, Site,
             } {
                 serve_site(port.to_u16())?
             }
@@ -93,7 +94,7 @@ priv fn serve_site(port: u16)
         let working = fork { pool.run() }
         defer std.tasks.Task.join_ok(move working)
         defer pool.close()
-        let (server, handle) = http.BoundServer.bind(http.ServerConfig { port })?
+        let (server, handle) = http.BoundServer.bind(http.ServerConfig { port, tick_ms: .Some(CHANGE_CHECK_MS) })?
         defer handle.release()
         std.sys.Stdio.eprintln("listening on http://127.0.0.1:$port")
         provide { http.WorkerLane.FromPool(pool) } { server.run()? }

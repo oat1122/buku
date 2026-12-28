@@ -5,7 +5,7 @@ pub const FIRST_WEB_ROUTE: u32 = 100
 
 @derive(Copy, Eq, Show)
 pub enum WebRoute {
-    Front, AppPage, AppFile,
+    Front, AppPage, AppChanges, AppFile,
     Home, HomeSearch,
     BookmarkList, BookmarkLastPage, BookmarkNew, BookmarkCreate, BookmarkEdit, BookmarkUpdate, BookmarkDetails, BookmarkDelete,
     BookmarkSwap, BookmarkReorder,
@@ -16,9 +16,10 @@ pub enum WebRoute {
     AddSlash,
 }
 
-priv const WEB_ROUTES: [(http.Method, str, WebRoute); 38] = [
+priv const WEB_ROUTES: [(http.Method, str, WebRoute); 39] = [
     (.Get, "/", .Front),
     (.Get, "/app/", .AppPage),
+    (.Get, "/app/changes", .AppChanges),
     (.Get, "/app/*path", .AppFile),
     (.Get, "/home/", .Home),
     (.Post, "/", .HomeSearch),

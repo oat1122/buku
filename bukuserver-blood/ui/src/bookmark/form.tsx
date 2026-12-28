@@ -1,23 +1,30 @@
 import { type FormEvent, useState } from 'react'
+import { messageOf } from '../message.ts'
 import { splitTags } from '../tag/names.ts'
-import type { Bookmark, Draft } from './bookmark.ts'
+import type { Draft } from './bookmark.ts'
+
+const EMPTY: Draft = { url: '', title: '', tags: [], description: '' }
 
 type Props = {
-  /** The bookmark to edit; absent when adding one. */
-  bookmark?: Bookmark
-  /** Resolves when the change is stored and rejects with a message for the reader. */
+  /** What the fields hold at first. */
+  start?: Draft
+  /** The attempt to save `start` that failed. The form then opens by itself, so it leaves the focus alone. */
+  failed?: { problem: string; fetchPage: boolean }
+  /** A new bookmark can take its title and description from the page. */
+  isNew: boolean
+  /** Rejects with a message for the reader when the bookmark cannot be saved. */
   onSave: (draft: Draft, fetchPage: boolean) => Promise<void>
   onCancel: () => void
 }
 
-export function BookmarkForm({ bookmark, onSave, onCancel }: Props) {
-  const [url, setUrl] = useState(bookmark?.url ?? '')
-  const [title, setTitle] = useState(bookmark?.title ?? '')
-  const [tags, setTags] = useState(bookmark?.tags.join(', ') ?? '')
-  const [description, setDescription] = useState(bookmark?.description ?? '')
-  const [fetchPage, setFetchPage] = useState(true)
+export function BookmarkForm({ start = EMPTY, failed, isNew, onSave, onCancel }: Props) {
+  const [url, setUrl] = useState(start.url)
+  const [title, setTitle] = useState(start.title)
+  const [tags, setTags] = useState(start.tags.join(', '))
+  const [description, setDescription] = useState(start.description)
+  const [fetchPage, setFetchPage] = useState(failed?.fetchPage ?? isNew)
   const [saving, setSaving] = useState(false)
-  const [problem, setProblem] = useState('')
+  const [problem, setProblem] = useState(failed?.problem ?? '')
 
   async function save(event: FormEvent) {
     event.preventDefault()
@@ -26,7 +33,7 @@ export function BookmarkForm({ bookmark, onSave, onCancel }: Props) {
     try {
       await onSave({ url: url.trim(), title: title.trim(), tags: splitTags(tags), description: description.trim() }, fetchPage)
     } catch (error) {
-      setProblem(error instanceof Error ? error.message : String(error))
+      setProblem(messageOf(error))
       setSaving(false)
     }
   }
@@ -40,7 +47,7 @@ export function BookmarkForm({ bookmark, onSave, onCancel }: Props) {
           inputMode="url"
           required
           // oxlint-disable-next-line jsx-a11y/no-autofocus -- the form opens on a click, so the focus follows the reader
-          autoFocus
+          autoFocus={!failed}
           value={url}
           onChange={(event) => setUrl(event.target.value)}
         />
@@ -49,7 +56,7 @@ export function BookmarkForm({ bookmark, onSave, onCancel }: Props) {
         ชื่อ
         <input
           type="text"
-          placeholder={!bookmark && fetchPage ? 'เว้นว่างไว้ จะใช้ชื่อจากหน้าเว็บ' : ''}
+          placeholder={fetchPage ? 'เว้นว่างไว้ จะใช้ชื่อจากหน้าเว็บ' : ''}
           value={title}
           onChange={(event) => setTitle(event.target.value)}
         />
@@ -62,7 +69,7 @@ export function BookmarkForm({ bookmark, onSave, onCancel }: Props) {
         คำอธิบาย
         <textarea rows={3} value={description} onChange={(event) => setDescription(event.target.value)} />
       </label>
-      {!bookmark && (
+      {isNew && (
         <label className="check">
           <input type="checkbox" checked={fetchPage} onChange={(event) => setFetchPage(event.target.checked)} />
           ดึงชื่อและคำอธิบายจากหน้าเว็บ

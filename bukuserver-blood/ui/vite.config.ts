@@ -16,6 +16,6 @@ export default defineConfig({
     },
   },
   server: {
-    proxy: { '/api': SERVER, '/home': SERVER, '/static': SERVER },
+    proxy: { '/api': SERVER, '/app/changes': SERVER, '/home': SERVER, '/static': SERVER },
   },
 })

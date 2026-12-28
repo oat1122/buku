@@ -46,6 +46,7 @@ priv layer RefreshRows(move start: Vec<Record>): Store {
     fn reorder(_order: Vec<str>) fails { StoreError } { () }
     fn replace_tag(_old: str, _new: Vec<str>) -> bool fails { StoreError } { false }
     fn path() -> str { "" }
+    fn version() -> str { "" }
     fn switch(_path: str) fails { StoreError } { () }
 }
 

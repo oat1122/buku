@@ -166,7 +166,7 @@ a {
 /* The page */
 
 .page {
-  padding: 1.75rem clamp(1rem, 4vw, 3.5rem) 4rem;
+  padding: 0.5rem clamp(1rem, 4vw, 3.5rem) 4rem;
   background: var(--page);
 }
 
@@ -175,9 +175,14 @@ a {
 }
 
 .search {
+  position: sticky;
+  top: 0;
+  z-index: 1;
   display: flex;
   gap: 1rem;
   align-items: center;
+  padding-block: 1.25rem 0.5rem;
+  background: var(--page);
 }
 
 .search input {
@@ -277,6 +282,21 @@ a {
 
 .row > * {
   grid-column: 1;
+}
+
+.row.is-pending {
+  color: var(--quiet);
+}
+
+.row.is-fresh {
+  animation: fresh 2.5s ease-out;
+}
+
+@keyframes fresh {
+  from {
+    background: #fff3c2;
+    box-shadow: 0 0 0 0.75rem #fff3c2;
+  }
 }
 
 .row > .form {
@@ -459,7 +479,7 @@ a {
   }
 
   .page {
-    padding-top: 1.25rem;
+    padding-top: 0;
   }
 
   .search input {
@@ -481,5 +501,10 @@ a {
 @media (prefers-reduced-motion: reduce) {
   .flag {
     transition: none;
+  }
+
+  .row.is-fresh {
+    animation: none;
+    background: #fff3c2;
   }
 }

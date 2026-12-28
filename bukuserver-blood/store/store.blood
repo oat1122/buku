@@ -74,6 +74,8 @@ pub shareable service Store {
     fn replace_tag(old: str, new: Vec<str>) -> bool fails { StoreError }
 
     fn path() -> str
+    /// Differs after any program has committed to the database, or when another file is served.
+    fn version() -> str
     /// Opens (or creates) another database file and serves that one from now on.
     fn switch(path: str) fails { StoreError }
 }

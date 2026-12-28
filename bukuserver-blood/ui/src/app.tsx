@@ -1,82 +1,124 @@
 import { useEffect, useMemo, useState } from 'react'
-import { type Answer, addBookmark, deleteBookmark, editBookmark, listBookmarks, searchBookmarks } from './bookmark/api.ts'
+import { type Answer, addBookmark, deleteBookmark, editBookmark, searchBookmarks } from './bookmark/api.ts'
 import type { Bookmark, Draft } from './bookmark/bookmark.ts'
 import { BookmarkForm } from './bookmark/form.tsx'
-import { BookmarkList } from './bookmark/list.tsx'
-import { SORTS, type Sort, sortBookmarks } from './bookmark/sort.ts'
+import { type Pending, PendingRow } from './bookmark/pending.tsx'
+import { BookmarkRow } from './bookmark/row.tsx'
+import { SORTS, sortBookmarks } from './bookmark/sort.ts'
+import { useBookmarks } from './bookmark/use-bookmarks.ts'
+import { messageOf } from './message.ts'
 import { TagFlags } from './tag/flags.tsx'
 import { countTags, hasTag, UNTAGGED } from './tag/names.ts'
+import { isSort, readView, type View, viewSearch } from './view.ts'
+
+const STEP = 30
+const NOTICE_MS = 4000
 
 export function App() {
-  const [all, setAll] = useState<Answer | null>(null)
+  const { all, fresh, trouble, refresh } = useBookmarks()
+  const [view, setView] = useState(() => readView(location.search))
   const [found, setFound] = useState<Answer | null>(null)
-  const [query, setQuery] = useState('')
-  const [tag, setTag] = useState<string | null>(null)
-  const [sort, setSort] = useState<Sort>('newest')
+  const [shown, setShown] = useState(STEP)
   const [adding, setAdding] = useState(false)
+  const [pending, setPending] = useState<Pending[]>([])
+  // Rows with an open form stay on the page, whatever happens to the list around them.
+  const [editing, setEditing] = useState<Bookmark[]>([])
   const [notice, setNotice] = useState('')
   const [problem, setProblem] = useState('')
+  const { query, tag, sort } = view
 
   useEffect(() => {
-    return load(listBookmarks, setAll, setProblem)
-  }, [])
+    history.replaceState(null, '', `${location.pathname}${viewSearch(view)}`)
+  }, [view])
 
-  // Runs again when the list was reloaded, because a change may add or remove a result.
-
+  // Runs again when the bookmarks changed, because that may add or remove a result.
   useEffect(() => {
     const words = query.split(/\s+/).filter((word) => word !== '')
     if (words.length === 0 || !all) return
-    return load((signal) => searchBookmarks(words, signal), setFound, setProblem)
+    const controller = new AbortController()
+    searchBookmarks(words, controller.signal).then(setFound, (error: unknown) => {
+      if (!controller.signal.aborted) setProblem(messageOf(error))
+    })
+    return () => controller.abort()
   }, [query, all])
 
-  async function change(work: Promise<void>, done: string) {
-    await work
-    setNotice(done)
+  useEffect(() => {
+    if (notice === '') return
+    const timer = setTimeout(() => setNotice(''), NOTICE_MS)
+    return () => clearTimeout(timer)
+  }, [notice])
+
+  function show(change: Partial<View>) {
+    setView({ ...view, ...change })
+    setShown(STEP)
     setProblem('')
-    try {
-      setAll(await listBookmarks())
-    } catch (error) {
-      setProblem(messageOf(error))
-    }
+    if (change.query?.trim() === '') setFound(null)
   }
 
   async function add(draft: Draft, fetchPage: boolean) {
-    await change(addBookmark(draft, fetchPage), 'บันทึกลิงก์แล้ว')
-    setAdding(false)
+    const twin = all?.bookmarks.find(({ url }) => url === draft.url)
+    if (twin) throw new Error(`มีลิงก์นี้อยู่แล้ว ชื่อ "${twin.title || twin.url}"`)
+    setPending((now) => [{ draft, fetchPage, problem: '' }, ...without(now, draft.url)])
+    void send(draft, fetchPage)
+  }
+
+  async function send(draft: Draft, fetchPage: boolean) {
+    try {
+      await addBookmark(draft, fetchPage)
+      await refresh()
+      drop(draft.url)
+      setNotice('บันทึกลิงก์แล้ว')
+    } catch (error) {
+      setPending((now) => now.map((item) => (item.draft.url === draft.url ? { ...item, problem: messageOf(error) } : item)))
+    }
+  }
+
+  function drop(url: string) {
+    setPending((now) => without(now, url))
+  }
+
+  async function edit(bookmark: Bookmark, changes: Partial<Draft>) {
+    if (Object.keys(changes).length === 0) return
+    await editBookmark(bookmark, changes)
+    keepOpen(bookmark, false)
+    await refresh()
+    setNotice('บันทึกลิงก์แล้ว')
   }
 
   async function remove(bookmark: Bookmark) {
+    setProblem('')
     try {
-      await change(deleteBookmark(bookmark), 'ลบลิงก์แล้ว')
+      await deleteBookmark(bookmark)
+      await refresh()
+      setNotice('ลบลิงก์แล้ว')
     } catch (error) {
-      setNotice('')
       setProblem(messageOf(error))
     }
   }
 
-  function pickTag(next: string | null) {
-    setTag(next)
-    setNotice('')
-  }
-
-  function search(text: string) {
-    setQuery(text)
-    setNotice('')
-    if (text.trim() === '') setFound(null)
+  function keepOpen(bookmark: Bookmark, isEditing: boolean) {
+    setEditing((now) => [...now.filter(({ url }) => url !== bookmark.url), ...(isEditing ? [bookmark] : [])])
   }
 
   const answer = found ?? all
   const tags = useMemo(() => countTags(all?.bookmarks ?? []), [all])
   const matching = useMemo(() => {
     const bookmarks = answer?.bookmarks ?? []
-    return sortBookmarks(tag === null ? bookmarks : bookmarks.filter((bookmark) => hasTag(bookmark, tag)), sort)
-  }, [answer, tag, sort])
+    return tag === null ? bookmarks : bookmarks.filter((bookmark) => hasTag(bookmark, tag))
+  }, [answer, tag])
+  const rows = useMemo(() => {
+    const open = new Set(editing.map(({ url }) => url))
+    for (const { url } of matching) open.delete(url)
+    return sortBookmarks([...matching, ...editing.filter(({ url }) => open.has(url))], sort)
+  }, [matching, editing, sort])
+  const visible = rows.filter(({ url }, place) => place < shown || editing.some((bookmark) => bookmark.url === url))
+  const left = rows.length - visible.length
 
   return (
     <div className="book">
       <header className="cover">
         <h1>buku</h1>
-        <TagFlags tags={tags} picked={tag} onPick={pickTag} />
+        <TagFlags tags={tags} picked={tag} onPick={(next) => show({ tag: next })} />
         <a className="old-pages" href="../home/">
           หน้าเว็บแบบเดิม
         </a>
@@ -88,13 +130,27 @@ export function App() {
             aria-label="ค้นหาลิงก์"
             placeholder="ค้นหาจากชื่อ ลิงก์ แท็ก หรือคำอธิบาย"
             value={query}
-            onChange={(event) => search(event.target.value)}
+            onChange={(event) => show({ query: event.target.value })}
           />
           <button type="button" className="primary" aria-expanded={adding} onClick={() => setAdding(!adding)}>
             เพิ่มลิงก์
           </button>
         </div>
-        {adding && <BookmarkForm onSave={add} onCancel={() => setAdding(false)} />}
+        {adding && (
+          <BookmarkForm
+            isNew
+            onSave={async (draft, fetchPage) => {
+              await add(draft, fetchPage)
+              setAdding(false)
+            }}
+            onCancel={() => setAdding(false)}
+          />
+        )}
+        {trouble && (
+          <p className="problem" role="alert">
+            {trouble} กำลังลองใหม่{all && ' รายการข้างล่างอาจไม่ใช่ล่าสุด'}
+          </p>
+        )}
         {problem && (
           <p className="problem" role="alert">
             {problem}
@@ -109,7 +165,7 @@ export function App() {
             </output>
             <label>
               เรียง{' '}
-              <select value={sort} onChange={(event) => setSort(event.target.value as Sort)}>
+              <select value={sort} onChange={({ target }) => isSort(target.value) && show({ sort: target.value })}>
                 {Object.entries(SORTS).map(([key, name]) => (
                   <option key={key} value={key}>
                     {name}
@@ -119,7 +175,7 @@ export function App() {
             </label>
           </div>
         )}
-        {answer && matching.length === 0 && (
+        {answer && matching.length === 0 && pending.length === 0 && (
           <p className="empty">
             {all?.bookmarks.length === 0
               ? 'ยังไม่มีลิงก์ กด "เพิ่มลิงก์" เพื่อเก็บลิงก์แรก'
@@ -128,37 +184,40 @@ export function App() {
                 : 'ไม่มีลิงก์ที่ตรงในแท็กนี้ กดแท็กที่เลือกไว้อีกครั้งเพื่อหาจากทุกแท็ก'}
           </p>
         )}
-        <BookmarkList
-          key={`${query} ${tag} ${sort}`}
-          bookmarks={matching}
-          onEdit={(bookmark, draft) => change(editBookmark(bookmark, draft), 'บันทึกลิงก์แล้ว')}
-          onDelete={remove}
-          onPickTag={pickTag}
-        />
+        <ol className="list">
+          {pending.map((item) => (
+            <PendingRow
+              key={`pending ${item.draft.url}`}
+              pending={item}
+              onSave={async (draft, fetchPage) => {
+                await add(draft, fetchPage)
+                if (draft.url !== item.draft.url) drop(item.draft.url)
+              }}
+              onDrop={() => drop(item.draft.url)}
+            />
+          ))}
+          {visible.map((bookmark) => (
+            <BookmarkRow
+              key={bookmark.url}
+              bookmark={bookmark}
+              isFresh={fresh.has(bookmark.url)}
+              onEditing={(isEditing) => keepOpen(bookmark, isEditing)}
+              onEdit={(changes) => edit(bookmark, changes)}
+              onDelete={() => remove(bookmark)}
+              onPickTag={(next) => show({ tag: next })}
+            />
+          ))}
+        </ol>
+        {left > 0 && (
+          <button type="button" className="more" onClick={() => setShown(shown + STEP)}>
+            แสดงอีก {Math.min(left, STEP)} จากที่เหลือ {left.toLocaleString('th')} ลิงก์
+          </button>
+        )}
       </main>
     </div>
   )
 }
 
-/** Starts a request and returns how to give it up; an abandoned request reports nothing. */
-function load(
-  request: (signal: AbortSignal) => Promise<Answer>,
-  onAnswer: (answer: Answer) => void,
-  onProblem: (message: string) => void,
-): () => void {
-  const controller = new AbortController()
-  request(controller.signal).then(
-    (answer) => {
-      onProblem('')
-      onAnswer(answer)
-    },
-    (error: unknown) => {
-      if (!controller.signal.aborted) onProblem(messageOf(error))
-    },
-  )
-  return () => controller.abort()
-}
-
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
+function without(pending: Pending[], url: string): Pending[] {
+  return pending.filter(({ draft }) => draft.url !== url)
 }

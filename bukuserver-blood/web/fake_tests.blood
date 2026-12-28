@@ -83,6 +83,7 @@ priv layer FakeStore(move start: Vec<Record>): Store {
         }
     }
     fn path() -> str { "/data/fake.db" }
+    fn version() -> str { held.with { mut rows => "${rows.len()}" } }
     fn switch(_path: str) fails { StoreError } { () }
 }
 
