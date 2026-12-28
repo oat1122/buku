@@ -1,0 +1,34 @@
+namespace bukuserver_blood
+
+/// A keyword used as a regular expression, matched like re.search(..., re.IGNORECASE).
+/// Lookaround and backreferences need the slower engine.
+pub enum Pattern { Plain(regex.Matcher), Backtracking(regex.PcreMatcher) }
+
+/// `.None` for a malformed expression, which the reference answers with no results.
+pub fn compile_pattern(text: str) -> Option<Pattern> fails { StoreError } {
+    let source: str = text.replace("\\Z", "\\z")
+    let plain = regex.Matcher.compile("(?i)$source", regex.CompileOptions { ucp: true, budget: .Runtime }) catch { _ => return compile_backtracking(source)? }
+    .Some(.Plain(move plain))
+}
+
+priv fn compile_backtracking(source: str) -> Option<Pattern> fails { StoreError } {
+    let matcher = regex.compile_pcre_with(source, regex.PcreOptions { case_insensitive: true, need_captures: false }) catch {
+        refused => {
+            if is_limit(refused.why) { fail StoreError.BadPattern { pattern: source.clone() } }
+            return .None
+        }
+    }
+    .Some(.Backtracking(move matcher))
+}
+
+/// The engine's own limits, as opposed to mistakes in the expression.
+priv fn is_limit(why: str) -> bool {
+    why.contains("not supported") || why.contains("budget") || why.contains("too ") || why.contains("at most")
+}
+
+pub fn Pattern.matches(pattern: Pattern, text: str) -> bool {
+    match pattern {
+        .Plain(matcher) => regex.is_match(matcher, text),
+        .Backtracking(matcher) => matcher.is_match(text),
+    }
+}

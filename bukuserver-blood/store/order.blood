@@ -1,0 +1,103 @@
+namespace bukuserver_blood
+
+@derive(Eq, Show)
+priv enum OrderField { Id, Url, Title, Desc, Tags, Netloc, HasTag(str) }
+
+@derive(Eq, Show)
+pub struct OrderKey { priv field: OrderField, priv descending: bool }
+
+/// Port of BukuDb._ordering(): unknown names are dropped, and no valid name means "+id".
+pub fn order_keys(fields: Vec<str>) -> Vec<OrderKey> {
+    let keys: Vec<OrderKey> = []
+    for text in fields {
+        if field_of(text) is .Some(field) { keys.push(OrderKey { field, descending: text.starts_with("-") }) }
+    }
+    if keys.is_empty() { keys.push(OrderKey { field: .Id, descending: false }) }
+    keys
+}
+
+priv fn field_of(text: str) -> Option<OrderField> {
+    let name: str = text.clone()
+    if name.starts_with("+") || name.starts_with("-") { name = name[1..name.len()].clone() }
+    let is_tag: bool = name.starts_with("#")
+    let has_tag_form: bool = is_tag && name.len() > 1 && !name.contains(",")
+    if is_tag { name = name[1..name.len()].clone() }
+    let first: u64 = std.text.skip_bytes(name, 0, { c => c == ' ' })
+    name = lower_text(trim_end(name[first..name.len()]))
+    if is_tag { return if has_tag_form { .Some(.HasTag(name)) } else { .None } }
+    if name == "id" || name == "index" { return .Some(.Id) }
+    if name == "url" || name == "uri" { return .Some(.Url) }
+    if name == "title" || name == "metadata" { return .Some(.Title) }
+    if name == "desc" || name == "description" { return .Some(.Desc) }
+    if name == "tags" { return .Some(.Tags) }
+    if name == "netloc" { return .Some(.Netloc) }
+    .None
+}
+
+priv fn trim_end(text: str) -> str {
+    let marked: str = "|$text"
+    let trimmed: str = trim_text(marked)
+    trimmed[1..trimmed.len()].clone()
+}
+
+/// What one key compares, computed once per row. SQLite sorts NULL before any text, as `.None` does.
+priv enum KeyValues { Ids, Texts(Vec<Option<str>>), Flags(Vec<bool>) }
+
+/// Positions in `rows` in the order of BukuDb._order(). Rows are in id order; equal keys keep it.
+pub fn ordered_positions(rows: Vec<Record>, keys: Vec<OrderKey>) -> Vec<u64> {
+    let positions: Vec<u64> = Vec.with_capacity(rows.len())
+    for at in 0..rows.len() { positions.push(at) }
+    if keys[0].field == .Id {
+        if keys[0].descending { positions.reverse() }
+        return positions
+    }
+    let values: Vec<KeyValues> = []
+    for key in keys { values.push(key_values(rows, key.field)) }
+    positions.sort_by { (a: u64, b: u64) -> Ordering => compare_rows(values, keys, a, b) }
+    positions
+}
+
+priv fn key_values(rows: Vec<Record>, field: OrderField) -> KeyValues {
+    if field == .Id { return .Ids }
+    if field is .HasTag(tag) {
+        let flags: Vec<bool> = Vec.with_capacity(rows.len())
+        let pattern: str = "%,$tag,%"
+        let is_plain: bool = !tag.contains("%") && !tag.contains("_")
+        for i in 0..rows.len() {
+            flags.push(if is_plain { has_ascii_folded(rows[i].tags, ",$tag,") } else { is_like(rows[i].tags, pattern) })
+        }
+        return .Flags(flags)
+    }
+    let texts: Vec<Option<str>> = Vec.with_capacity(rows.len())
+    for i in 0..rows.len() { texts.push(key_text(rows[i], field)) }
+    .Texts(texts)
+}
+
+/// LOWER() in SQLite changes ASCII letters only.
+priv fn key_text(row: Record, field: OrderField) -> Option<str> {
+    match field {
+        .Url => .Some(std.text.ascii_lower_str(row.url)),
+        .Title => match row.title { .Some(title) => .Some(std.text.ascii_lower_str(title)), .None => .None },
+        .Desc => .Some(std.text.ascii_lower_str(row.desc)),
+        .Tags => .Some(std.text.ascii_lower_str(row.tags)),
+        .Netloc => match netloc_of(row.url) { .Some(host) => .Some(std.text.ascii_lower_str(host)), .None => .None },
+        .Id | .HasTag(_) => .None,
+    }
+}
+
+priv fn compare_rows(values: Vec<KeyValues>, keys: Vec<OrderKey>, a: u64, b: u64) -> Ordering {
+    for i in 0..keys.len() {
+        let order: Ordering = match values[i] {
+            .Ids => a.cmp(b),
+            .Texts(texts) => match (texts[a], texts[b]) {
+                (.Some(x), .Some(y)) => std.text.cmp(x, y),
+                (.Some(_), .None) => .Greater,
+                (.None, .Some(_)) => .Less,
+                (.None, .None) => .Equal,
+            },
+            .Flags(flags) => if flags[a] == flags[b] { .Equal } else if flags[b] { .Less } else { .Greater },
+        }
+        if !(order is .Equal) { return if keys[i].descending { order.reverse() } else { order } }
+    }
+    .Equal
+}

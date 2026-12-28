@@ -1,0 +1,52 @@
+namespace bukuserver_blood
+
+/// Where a keyword is looked for. A clause matches a row when any of its set parts does;
+/// `tags` holds names that must all be present.
+@derive(Eq, Show)
+pub struct Clause {
+    title: Option<str> = .None,
+    url: Option<str> = .None,
+    desc: Option<str> = .None,
+    tags: Vec<str> = [],
+    deep: bool = false,
+    deep_tags: bool = false,
+}
+
+/// Port of BukuDb._search_tokens(). `.None` when the keyword searches for nothing.
+pub fn clause_of(keyword: str, query: SearchQuery) -> Option<Clause> {
+    let deep: bool = query.deep && !query.regex
+    let word: str = keyword.clone()
+    if query.markers {
+        if keyword.starts_with("#") { return tag_clause(keyword, query.regex) }
+        if keyword.starts_with("*") { word = after_marker(keyword) }
+        if keyword.starts_with(".") || keyword.starts_with(":") || keyword.starts_with(">") {
+            let rest: str = after_marker(keyword)
+            // The "." in the reference's `^\..` does not match a line feed.
+            if rest.is_empty() || rest.starts_with("\n") { return .None }
+            if keyword.starts_with(".") { return .Some(Clause { title: .Some(rest), deep }) }
+            if keyword.starts_with(":") { return .Some(Clause { url: .Some(rest), deep }) }
+            return .Some(Clause { desc: .Some(rest), deep })
+        }
+    }
+    if word.is_empty() { return .None }
+    let tags: Vec<str> = if query.regex && !query.markers { [word.clone()] } else { tag_names(word) }
+    .Some(Clause { title: .Some(word.clone()), url: .Some(word.clone()), desc: .Some(move word), tags, deep, deep_tags: deep })
+}
+
+priv fn after_marker(keyword: str) -> str { keyword[1..keyword.len()].clone() }
+
+/// "#a,b" finds bookmarks with both tags, in part or whole; "#,a" only whole tags.
+priv fn tag_clause(keyword: str, regex: bool) -> Option<Clause> {
+    let whole: bool = keyword.starts_with("#,")
+    let start: u64 = if whole { 2 } else { 1 }
+    let names: str = keyword[start..keyword.len()].clone()
+    if names.is_empty() || names.starts_with(",") { return .None }
+    let tags: Vec<str> = if regex { [names] } else { tag_names(names) }
+    if tags.is_empty() { .None } else { .Some(Clause { tags, deep_tags: !whole }) }
+}
+
+priv fn tag_names(text: str) -> Vec<str> {
+    let names: Vec<str> = []
+    for name in text.split(",") { names.push(name.clone()) }
+    normal_tags(names)
+}

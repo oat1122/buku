@@ -4,7 +4,7 @@ namespace bukuserver_blood
 pub fn normal_tags(names: [str]) -> Vec<str> {
     let tags: Vec<str> = []
     for i in 0..names.len {
-        let name: str = names[i].lower().trim()
+        let name: str = trim_text(lower_text(names[i]))
         if !name.is_empty() && !tags.contains(name) { tags.push(name) }
     }
     tags.sort()

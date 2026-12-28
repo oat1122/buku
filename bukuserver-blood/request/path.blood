@@ -1,0 +1,17 @@
+namespace bukuserver_blood
+
+/// Reads the raw `{id}` path segment: percent-decoded, digits only.
+pub fn parse_id(segment: str) -> Option<i64> {
+    let text: str = ""
+    std.url.decode_segment(segment, mut text) catch { std.Malformed { .. } => return .None }
+    if text.is_empty() { return .None }
+    for i in 0..text.len() {
+        let digit: u8 = text.byte(i)
+        if digit < '0' || digit > '9' { return .None }
+    }
+    let id: i64 = std.num.parse_i64(text) catch {
+        std.Malformed { .. } => return .None,
+        std.Overflow => return .None,
+    }
+    .Some(id)
+}

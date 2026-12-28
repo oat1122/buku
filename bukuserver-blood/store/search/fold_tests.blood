@@ -1,0 +1,15 @@
+namespace bukuserver_blood
+
+test "word table follows Python's isalnum and underscore" {
+    let table: WordTable = WordTable.new()
+    for c in "aZ09_éก๑①一".chars() { assert table.has(c) }
+    for c in " -.,่ิ€\u{345}".chars() { assert !table.has(c) }
+}
+
+test "fold_char joins what re.IGNORECASE joins" {
+    let long_s: std.bytes.Bytes = std.bytes.Bytes.new()
+    push_folded(mut long_s, "ſKİıΣςÉ")
+    let plain: std.bytes.Bytes = std.bytes.Bytes.new()
+    push_folded(mut plain, "SkiIσσé")
+    assert std.bytes.eq(long_s.view_of(), plain.view_of())
+}

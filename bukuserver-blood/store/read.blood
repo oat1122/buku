@@ -1,0 +1,45 @@
+namespace bukuserver_blood
+
+priv const COLUMNS: str = "SELECT id, URL, metadata, tags, desc, flags FROM bookmarks";
+
+pub fn read_rows(mut db: bsqlite.Database) -> Vec<Record> needs { std.sys.Fs } fails { bsqlite.Error } {
+    let found: bsqlite.RowSet = db.query("$COLUMNS ORDER BY id")?
+    let rows: Vec<Record> = Vec.with_capacity(found.len())
+    for row in found.rows { rows.push(record_of(row.vals)) }
+    rows
+}
+
+pub fn read_row(mut db: bsqlite.Database, id: i64) -> Option<Record> needs { std.sys.Fs } fails { bsqlite.Error } {
+    let found: bsqlite.RowSet = db.query_params("$COLUMNS WHERE id = ?", [bsqlite.OwnedVal.Int(id)])?
+    if found.get(0) is .Some(row) { .Some(record_of(row.vals)) } else { .None }
+}
+
+/// The first column of the first row, when it is a number.
+pub fn read_number(mut db: bsqlite.Database, sql: str, params: [bsqlite.OwnedVal]) -> Option<i64>
+    needs { std.sys.Fs }
+    fails { bsqlite.Error }
+{
+    let found: bsqlite.RowSet = db.query_params(sql, params)?
+    if found.cell(0, 0) is .Some(value) { value.as_i64() } else { .None }
+}
+
+priv fn record_of(values: Vec<bsqlite.OwnedVal>) -> Record {
+    Record {
+        id: values[0].as_i64() ?? 0,
+        url: text_of(values[1]),
+        title: if values[2].is_null() { .None } else { .Some(text_of(values[2])) },
+        tags: text_of(values[3]),
+        desc: text_of(values[4]),
+        flags: values[5].as_i64() ?? 0,
+    }
+}
+
+/// Old databases may hold numbers or bytes that are not UTF-8 in a text column.
+priv fn text_of(value: bsqlite.OwnedVal) -> str {
+    match value {
+        .Text(bytes) | .Blob(bytes) => std.text.from_utf8_lossy(bytes),
+        .Int(number) => "$number",
+        .Real(number) => "$number",
+        .Null => "",
+    }
+}

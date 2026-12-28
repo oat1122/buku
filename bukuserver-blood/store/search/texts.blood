@@ -1,0 +1,32 @@
+namespace bukuserver_blood
+
+/// One column of the whole table, case-folded, in one buffer. Row `i` ends right before the 0xFF byte
+/// at `ends[i]`; no UTF-8 text contains that byte, so a match never spans two rows.
+pub struct Column { bytes: std.bytes.Bytes, ends: Vec<u64> }
+
+pub struct SearchTexts { title: Column, url: Column, desc: Column, tags: Column }
+
+pub fn SearchTexts.new(rows: Vec<Record>) -> SearchTexts {
+    let title: Column = Column.new(rows.len() * 48)
+    let url: Column = Column.new(rows.len() * 64)
+    let desc: Column = Column.new(rows.len() * 96)
+    let tags: Column = Column.new(rows.len() * 32)
+    for i in 0..rows.len() {
+        let row = rows[i]
+        if row.title is .Some(name) { title.push(name) } else { title.push("") }
+        url.push(row.url)
+        desc.push(row.desc)
+        tags.push(row.tags)
+    }
+    SearchTexts { title, url, desc, tags }
+}
+
+priv fn Column.new(size: u64) -> Column {
+    Column { bytes: std.bytes.Bytes.with_capacity(size), ends: [] }
+}
+
+priv fn Column.push(mut column: Column, text: str) {
+    push_folded(mut column.bytes, text)
+    column.ends.push(column.bytes.len())
+    column.bytes.push_byte(0xffu8)
+}

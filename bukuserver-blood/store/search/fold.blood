@@ -1,0 +1,82 @@
+namespace bukuserver_blood
+
+/// The character that stands for every character Python's re.IGNORECASE treats as equal to `c`.
+/// The extra pairs are `_EXTRA_CASES` in Lib/re/_casefix.py.
+pub fn fold_char(c: std.text.Char) -> std.text.Char {
+    let low: std.text.Char = std.text.lower_char(c)
+    if low < 0xb5u32 { return low }
+    match low {
+        0x131u32 => 0x69u32,
+        0x17fu32 => 0x73u32,
+        0x3bcu32 => 0xb5u32,
+        0x345u32 | 0x1fbeu32 => 0x3b9u32,
+        0x1fd3u32 => 0x390u32,
+        0x1fe3u32 => 0x3b0u32,
+        0x3d0u32 => 0x3b2u32,
+        0x3f5u32 => 0x3b5u32,
+        0x3d1u32 => 0x3b8u32,
+        0x3f0u32 => 0x3bau32,
+        0x3d6u32 => 0x3c0u32,
+        0x3f1u32 => 0x3c1u32,
+        0x3c3u32 => 0x3c2u32,
+        0x3d5u32 => 0x3c6u32,
+        0x1c80u32 => 0x432u32,
+        0x1c81u32 => 0x434u32,
+        0x1c82u32 => 0x43eu32,
+        0x1c83u32 => 0x441u32,
+        0x1c84u32 | 0x1c85u32 => 0x442u32,
+        0x1c86u32 => 0x44au32,
+        0x1c87u32 => 0x463u32,
+        0xa64bu32 => 0x1c88u32,
+        0x1e9bu32 => 0x1e61u32,
+        0xfb06u32 => 0xfb05u32,
+        _ => low,
+    }
+}
+
+pub fn push_folded(mut out: std.bytes.Bytes, text: str) {
+    if std.bytes.is_ascii(text) {
+        out.push_str(std.text.ascii_lower_str(text))
+        return
+    }
+    for c in text.chars() { let _ = out.push_scalar(fold_char(c)) }
+}
+
+/// One bit per code point: Python's `\w`, which is str.isalnum() plus "_".
+pub struct WordTable { bits: Vec<u64> }
+
+pub fn WordTable.new() -> WordTable {
+    let bits: Vec<u64> = Vec.with_capacity(17408)
+    for _ in 0..17408 { bits.push(0) }
+    for name in ["L", "N"] {
+        let ranges = regex.ucd.general_ranges(name)
+        for i in 0..ranges.len() {
+            for code in ranges[i].lo..ranges[i].hi { bits[code / 64] |= 1u64 << (code % 64) }
+        }
+    }
+    let underscore: u64 = '_'
+    bits[underscore / 64] |= 1u64 << (underscore % 64)
+    WordTable { bits }
+}
+
+pub fn WordTable.has(table: WordTable, c: u32) -> bool {
+    let code: u64 = c.to_u64()
+    let word: u64 = table.bits.get(code / 64) ?? 0
+    (word >> (code % 64)) & 1 == 1
+}
+
+/// Whether the character that ends right before `at` is a word character.
+pub fn WordTable.ends_at(table: WordTable, text: [u8], at: u64) -> bool {
+    if at == 0 || at > text.len { return false }
+    let start: u64 = at - 1
+    while start > 0 && text[start] >= 0x80u8 && text[start] < 0xc0u8 { start -= 1 }
+    let c: std.text.Decoded = std.bytes.decode_utf8_at(text, start) catch { _ => return false }
+    table.has(c.c)
+}
+
+/// Whether a word character starts at `at`.
+pub fn WordTable.starts_at(table: WordTable, text: [u8], at: u64) -> bool {
+    if at >= text.len { return false }
+    let c: std.text.Decoded = std.bytes.decode_utf8_at(text, at) catch { _ => return false }
+    table.has(c.c)
+}

@@ -1,0 +1,15 @@
+namespace bukuserver_blood
+
+/// Expected values come from Python's str.strip() and str.lower().
+test "trim_text matches str.strip" {
+    assert trim_text("  a b\t") == "a b"
+    assert trim_text("\u{a0}กขค\u{3000}\u{1f}") == "กขค"
+    assert trim_text(" \u{2003}\n") == ""
+    assert trim_text("") == ""
+}
+
+test "lower_text matches str.lower" {
+    assert lower_text("ÀB ก") == "àb ก"
+    assert lower_text("İx") == "i\u{307}x"
+    assert lower_text("ΣΑΣ ΣΑΣ, Σ") == "σας σας, σ"
+}

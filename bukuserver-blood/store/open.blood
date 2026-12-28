@@ -1,0 +1,42 @@
+namespace bukuserver_blood
+
+priv const SCHEMA: str = "CREATE TABLE if not exists bookmarks (id integer PRIMARY KEY, URL text NOT NULL UNIQUE, metadata text default '', tags text default ',', desc text default '', flags integer default 0)";
+
+/// Opens or creates the database at `path`, with the schema of BukuDb.initdb().
+pub fn open_database(path: str) -> bsqlite.Database
+    needs { std.sys.Fs }
+    fails { bsqlite.Error }
+{
+    let db: bsqlite.Database = bsqlite.Database.open_rw(path)?
+    errdefer bsqlite.Database.close(move db)
+    db.set_busy_timeout(std.time.Duration { ns: 5_000_000_000 })
+    let _ = db.query("PRAGMA journal_mode = WAL")?
+    let _ = db.query("PRAGMA synchronous = NORMAL")?
+    let _ = db.exec(SCHEMA)?
+    move db
+}
+
+/// Where the data lives, with symbolic links followed so that file times are those of the real file.
+pub fn real_path(path: str) -> str needs { std.sys.Fs } {
+    std.sys.Fs.resolve(path) catch { _ => path.clone() }
+}
+
+/// Changes whenever any program commits to the database.
+@derive(Copy, Eq, Show)
+pub struct Stamp {
+    inode: u64,
+    size: u64,
+    modified: i64,
+    log_size: u64,
+    log_modified: i64,
+}
+
+/// `.None` when the database file is gone.
+pub fn stamp_of(path: str, log_path: str) -> Option<Stamp> needs { std.sys.Fs } {
+    let main: std.sys.Stat = std.sys.Fs.stat(path) catch { _ => return .None }
+    let stamp: Stamp = Stamp { inode: main.inode, size: main.len, modified: main.modified.ns, log_size: 0, log_modified: 0 }
+    let log: std.sys.Stat = std.sys.Fs.stat(log_path) catch { _ => return .Some(stamp) }
+    stamp.log_size = log.len
+    stamp.log_modified = log.modified.ns
+    .Some(stamp)
+}
