@@ -1,7 +1,7 @@
 # buku
 
 CLI จัดการ bookmark (`buku.py`) กับเว็บ UI/API (`bukuserver/`) เป็น fork ของ jarun/buku · Python `>=3.10`
-`origin` = oat1122/buku · `upstream` = jarun/buku: ห้ามให้ `CLAUDE.md`, `.claude/`, `.serena/`, `bench/`, `bukuserver-blood/` ติดไปใน PR ที่ส่ง upstream
+`origin` = oat1122/buku · `upstream` = jarun/buku: ห้ามให้ `CLAUDE.md`, `.claude/`, `.serena/`, `bench/`, `bukuserver-blood/` และส่วนบนของ `README.md` (จนถึงบรรทัด "From here on…") ติดไปใน PR ที่ส่ง upstream
 
 **เป้าหมายของ fork**: ลองเล่นภาษา [Blood](https://blood-lang.org/) โดยพอร์ต `bukuserver/` ทั้งตัว แล้ววัดความเร็วเทียบกับ Python
 - โค้ด Blood อยู่ที่ `bukuserver-blood/` (ครบทั้ง REST API และหน้าเว็บ วิธีเปิดอยู่ใน `README.md`) · หน้าแรกเป็น React + Vite + shadcn/ui ที่ `bukuserver-blood/ui/` · `buku.py` กับ `bukuserver/` เป็นตัวอ้างอิง ห้ามแก้เพื่อการวัด

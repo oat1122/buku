@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 420" role="img" aria-labelledby="t d">
+<title id="t">buku in Blood, a bookmark manager with a new heart</title>
+<desc id="d">Blood drips from the top edge into an ink bottle. Beside it a black and white cat in a vampire cape turns the pages of a notebook.</desc>
+<style>
+text{font-family:"Segoe UI",-apple-system,BlinkMacSystemFont,Helvetica,Arial,sans-serif;fill:#fff1e3}
+.eye{transform-box:fill-box;transform-origin:center;animation:blink 5s infinite}
+.tail{transform-origin:1092px 352px;animation:sway 3.6s ease-in-out infinite}
+.d{transform-origin:0 0;animation:drip 4s ease-in-out infinite}
+.d2{animation-duration:5.2s;animation-delay:-1.7s}
+.d3{animation-duration:4.6s;animation-delay:-3.1s}
+.d4{animation-duration:6s;animation-delay:-.6s}
+.well{transform-origin:0 0;animation:swell 3s infinite}
+.drop{animation:fall 3s infinite}
+.ink{transform-box:fill-box;transform-origin:center;animation:splash 3s infinite}
+.leaf{transform-origin:930px 0;animation:turn 4.2s infinite}
+.back{transform-origin:930px 0;animation:land 4.2s infinite}
+@keyframes blink{0%,94%,100%{transform:scaleY(1)}97%{transform:scaleY(.08)}}
+@keyframes sway{50%{transform:rotate(9deg)}}
+@keyframes drip{50%{transform:scaleY(1.45)}}
+@keyframes swell{0%{transform:scaleY(.55)}38%{transform:scaleY(1.3)}46%,100%{transform:scaleY(.55)}}
+@keyframes fall{0%,37%{transform:translateY(0) scale(0);animation-timing-function:ease-out}42%{transform:translateY(0) scale(1);animation-timing-function:cubic-bezier(.5,0,.9,.6)}64%{transform:translateY(204px) scale(1)}65%,100%{transform:translateY(204px) scale(0)}}
+@keyframes splash{0%,63%,82%,100%{transform:scaleY(1)}69%{transform:scaleY(1.7)}75%{transform:scaleY(.7)}}
+@keyframes turn{0%,55%{transform:scaleX(1);animation-timing-function:ease-in}65%,100%{transform:scaleX(0)}}
+@keyframes land{0%,65%{transform:scaleX(0);animation-timing-function:ease-out}76%,100%{transform:scaleX(1)}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important}.drop,.back{display:none}}
+</style>
+<clipPath id="c"><rect width="1200" height="420" rx="24"/></clipPath>
+<g clip-path="url(#c)">
+<rect width="1200" height="420" fill="#8c1127"/>
+<circle cx="930" cy="226" r="188" fill="#a61a33"/>
+<g fill="#d3172e">
+<rect width="1200" height="16"/>
+<g class="d"><rect x="40" y="0" width="22" height="46" rx="11"/></g>
+<g class="d d2"><rect x="96" y="0" width="16" height="30" rx="8"/></g>
+<g class="d d3"><rect x="236" y="0" width="26" height="52" rx="13"/></g>
+<g class="d d4"><rect x="292" y="0" width="14" height="34" rx="7"/></g>
+<g class="d d2"><rect x="428" y="0" width="20" height="44" rx="10"/></g>
+<g class="d d3"><rect x="566" y="0" width="16" height="36" rx="8"/></g>
+<g class="d"><rect x="604" y="0" width="28" height="60" rx="14"/></g>
+<g class="well"><rect x="721" y="0" width="24" height="60" rx="12"/></g>
+<g class="d d4"><rect x="1102" y="0" width="24" height="54" rx="12"/></g>
+<g class="d d2"><rect x="1146" y="0" width="16" height="32" rx="8"/></g>
+<g transform="translate(733 78)"><path class="drop" d="M0-15C5-5 11 0 11 7A11 11 0 0 1-11 7C-11 0-5-5 0-15Z"/></g>
+</g>
+<text x="64" y="168" font-size="92" font-weight="800" letter-spacing="-2.5">buku</text>
+<text x="64" y="256" font-size="92" font-weight="800" letter-spacing="-2.5">in Blood</text>
+<text x="66" y="312" font-size="30" font-weight="600">A bookmark manager with a new heart</text>
+<path class="tail" d="M1030 352C1092 362 1142 322 1118 266" fill="none" stroke="#1b0a0d" stroke-width="26" stroke-linecap="round"/>
+<path d="M930 330 776 182C790 246 792 306 772 366H1088C1068 306 1070 246 1084 182Z" fill="#1b0a0d"/>
+<path d="M930 330 792 208C800 262 802 316 790 366H1070C1058 316 1060 262 1068 208Z" fill="#d3172e"/>
+<path d="M812 360C806 268 850 226 930 226S1054 268 1048 360Z" fill="#1b0a0d"/>
+<path d="M838 150 834 52Q836 42 846 49L902 92H958L1014 49Q1024 42 1026 52L1022 150C1026 212 984 246 930 246S834 212 838 150Z" fill="#1b0a0d"/>
+<path d="M850 76 852 118 882 97ZM1010 76 1008 118 978 97Z" fill="#e58f7b"/>
+<path d="M930 112C922 146 906 164 884 180C866 214 898 240 930 240S994 214 976 180C954 164 938 146 930 112Z" fill="#fff1e3"/>
+<g class="eye"><ellipse cx="887" cy="152" rx="17" ry="18" fill="#d8dd5a"/><ellipse cx="889" cy="153" rx="7" ry="13" fill="#1b0a0d"/><circle cx="893" cy="146" r="4" fill="#fff"/></g>
+<g class="eye"><ellipse cx="973" cy="152" rx="17" ry="18" fill="#d8dd5a"/><ellipse cx="971" cy="153" rx="7" ry="13" fill="#1b0a0d"/><circle cx="975" cy="146" r="4" fill="#fff"/></g>
+<path d="M920 184H940L930 195Z" fill="#e58f7b" stroke="#e58f7b" stroke-width="4" stroke-linejoin="round"/>
+<path d="M912 212 917 226 923 213ZM937 213 943 226 948 212Z" fill="#fff" stroke="#1b0a0d" stroke-width="3" stroke-linejoin="round"/>
+<path d="M930 197V204M930 204C926 214 912 214 906 206M930 204C934 214 948 214 954 206" fill="none" stroke="#1b0a0d" stroke-width="4" stroke-linecap="round"/>
+<path d="M868 192 814 184M868 204 816 210M992 192 1046 184M992 204 1044 210" stroke="#fff1e3" stroke-width="3" stroke-linecap="round"/>
+<rect y="356" width="1200" height="64" fill="#1b0a0d"/>
+<path d="M784 268H1076V364H784Z" fill="#6b0b1c"/>
+<path d="M792 260H928V356H792Z" fill="#fff1e3"/><path d="M932 260H1068V356H932Z" fill="#fff1e3"/>
+<path d="M792 284H928M792 304H928M792 324H928M792 344H928M932 284H1068M932 304H1068M932 324H1068M932 344H1068" stroke="#e58f7b" stroke-width="2"/>
+<path d="M804 284H884M804 304H860M946 284H1020M946 304H1048M946 324H1000" stroke="#d3172e" stroke-width="5" stroke-linecap="round"/>
+<g class="leaf"><path d="M932 260H1068V356H932Z" fill="#fff1e3"/><path d="M932 284H1068M932 304H1068M932 324H1068M932 344H1068" stroke="#e58f7b" stroke-width="2"/><path d="M946 284H1040M946 304H1008" stroke="#1b0a0d" stroke-width="5" stroke-linecap="round"/></g>
+<g class="back"><path d="M792 260H928V356H792Z" fill="#fff1e3"/><path d="M792 284H928M792 304H928M792 324H928M792 344H928" stroke="#e58f7b" stroke-width="2"/></g>
+<path d="M920 272H940M920 290H940M920 308H940M920 326H940M920 344H940" stroke="#1b0a0d" stroke-width="6" stroke-linecap="round"/>
+<rect x="826" y="244" width="44" height="30" rx="15" fill="#fff1e3" stroke="#1b0a0d" stroke-width="3"/>
+<rect x="990" y="244" width="44" height="30" rx="15" fill="#fff1e3" stroke="#1b0a0d" stroke-width="3"/>
+<path d="M711 274H755V296C776 304 784 320 784 336C784 350 776 356 764 356H702C690 356 682 350 682 336C682 320 690 304 711 296Z" fill="#1b0a0d"/>
+<path d="M694 326H772V338Q772 346 764 346H702Q694 346 694 338Z" fill="#d3172e"/>
+<ellipse class="ink" cx="733" cy="326" rx="39" ry="7" fill="#e5465a"/>
+<rect x="703" y="268" width="60" height="12" rx="6" fill="#fff1e3"/>
+</g>
+</svg>

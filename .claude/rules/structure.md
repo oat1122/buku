@@ -7,6 +7,7 @@
 - server ภาษา Blood ทั้ง API และหน้าเว็บแบบเดิม → `bukuserver-blood/` (กฎอยู่ใน `.claude/rules/blood.md`)
 - หน้าเว็บ React + Vite → `bukuserver-blood/ui/src/` แบ่งตาม `bookmark/` `tag/` `live/` (อัปเดตสด) กฎหน้าตาอยู่ใน `.claude/rules/ui.md` · `bukuserver-blood/static/app/` คือผล build ห้ามแก้มือ
 - ผลวัดความเร็ว → `bench/results/`
+- ภาพของ `README.md` ที่ราก → `bukuserver-blood/readme/` (SVG ขยับด้วย CSS, GIF อัดจากหน้าจริง) ส่วนล่างของไฟล์เป็น README ของ upstream ห้ามแก้
 - เอกสาร Swagger → `bukuserver/apidocs/` · คำแปล → `bukuserver/translations/`
 - test → `tests/` · เอกสาร → `docs/source/`, `README.md`, man page `buku.1` · deploy → `Dockerfile`, `docker-compose/`
 

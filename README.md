@@ -1,3 +1,129 @@
+<img src="./bukuserver-blood/readme/hero.svg" alt="buku in Blood, a bookmark manager with a new heart. A black and white cat in a vampire cape turns the pages of a notebook while blood drips into its ink bottle." width="100%" />
+
+### I gave a Python app a transplant.
+
+<img src="./bukuserver-blood/readme/cat.gif" alt="The cat writes in its notebook with a quill and red ink" width="32%" align="right" />
+
+[buku](https://github.com/jarun/buku) keeps your bookmarks in one small file on your own computer. This is my fork of it. I rewrote its web server from Python in [Blood](https://blood-lang.org/), a language so young that it is still pre-alpha, and gave it a new web page.
+
+I wanted to know two things: can Blood carry a real app, and how fast does it get?
+
+**It can, and it reads the whole list 95 times as fast.**
+
+**[Speed](#speed)** &nbsp;·&nbsp; **[What broke](#broke)** &nbsp;·&nbsp; **[Try it](#try)** &nbsp;·&nbsp; **[Original manual](#manual)**
+
+<br clear="right" />
+
+## <img src="./bukuserver-blood/readme/icons/drop.svg" width="26" height="26" align="absmiddle" alt="" />&nbsp; What I changed
+
+### <img src="./bukuserver-blood/readme/icons/book.svg" width="22" height="22" align="absmiddle" alt="" />&nbsp; The web page is a notebook now
+Tags are the index on the left. Links stand on the lines on the right, next to the number that `buku` uses for them. Pick a tag and the sheet turns over.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./bukuserver-blood/readme/notebook-dark.gif" />
+  <img src="./bukuserver-blood/readme/notebook-light.gif" alt="The buku command adds a link in a terminal and the open page shows it at once. Then the reader picks the tag blood and the page turns over like a sheet of a notebook." width="100%" />
+</picture>
+
+That is the real page and the real `buku` command. Nobody pressed reload: an open page hears about a change in about 60 ms, and what you are typing stays where it is.<br />
+`React` `Vite` `Tailwind CSS` `shadcn/ui`
+
+### <img src="./bukuserver-blood/readme/icons/heart.svg" width="22" height="22" align="absmiddle" alt="" />&nbsp; The web server is written in Blood
+It has the same REST API and the same pages as the Python server, and works on the same database file as the `buku` command. I sent 1,886 requests to both servers and compared every answer: 1,824 were the same and 62 differ on purpose. [Here is the list](./bench/cases/known.py).<br />
+`Blood` `SQLite` `Server-Sent Events`
+
+### <img src="./bukuserver-blood/readme/icons/terminal.svg" width="22" height="22" align="absmiddle" alt="" />&nbsp; The original is untouched
+`buku.py` and `bukuserver/` are exactly as in the original project, so the command still does everything it did before. They are also what I compare against.
+
+| Folder | What is in it |
+|:--|:--|
+| [`bukuserver-blood/`](./bukuserver-blood) | The server in Blood |
+| [`bukuserver-blood/ui/`](./bukuserver-blood/ui) | The notebook page in React |
+| [`bench/`](./bench) | The tools that compare and time both servers |
+| [`bench/results/`](./bench/results) | Every result, also the bad ones |
+
+<br />
+
+<a name="speed"></a>
+
+## <img src="./bukuserver-blood/readme/icons/speed.svg" width="26" height="26" align="absmiddle" alt="" />&nbsp; Speed
+
+<img src="./bukuserver-blood/readme/race.gif" alt="A drop of blood sprints to the finish line of a notebook page while a sleepy python follows far behind" width="100%" />
+
+<img src="./bukuserver-blood/readme/speed.svg" alt="Bar chart of how many times faster the Blood server is than the Python server with 10,000 bookmarks. Read the whole list 95 times, search for a rare word 80, read one bookmark 60, open the old list page 38, search for a common word 38, read 20 times and write once 23, search with a regex 18, search inside words 17, open the statistics page 6.6." width="100%" />
+
+| Requests per second | Python | Blood |
+|:--|--:|--:|
+| Read one bookmark | 2,944 | 177,056 |
+| Read all 10,000 bookmarks | 53 | 5,071 |
+| Search for a common word | 26 | 1,001 |
+| Read 20 times, write once | 2,880 | 67,549 |
+
+**Most of this is not the language.** The Blood server keeps the table and its ready-made answers in memory, while the Python server reads the file again for every request. My first version in Blood read the file every time too, and was only 2.8 times as fast at reading the whole list.
+
+Both servers ran on one Apple M4, with 8 connections and one Python worker. [The full report](./bench/results/2026-12-28-full-backend.md) (in Thai) has every number, also with 1,000 bookmarks.
+
+<br />
+
+## <img src="./bukuserver-blood/readme/icons/heart.svg" width="26" height="26" align="absmiddle" alt="" />&nbsp; How it works
+
+<img src="./bukuserver-blood/readme/flow.svg" alt="Open pages ask the Blood server, which answers from memory and saves every change to bookmarks.db. When the buku command writes to that file, the server notices within a tenth of a second and tells every open page." width="100%" />
+
+A change is saved to the file before the server says it worked. I tested that by killing the server 30 times in the middle of writing: of 39,926 confirmed bookmarks, none were lost. Three minutes of reading, writing and searching at once made 7.6 million requests and no errors.
+
+<br />
+
+<a name="broke"></a>
+
+## <img src="./bukuserver-blood/readme/icons/bug.svg" width="26" height="26" align="absmiddle" alt="" />&nbsp; What broke, and how I fixed it
+
+| What went wrong | Why | What I did |
+|:--|:--|:--|
+| Two instant clicks on Delete removed two bookmarks | `buku` moves another bookmark into the freed number, and the second click hit that one | The button works once |
+| Search results stayed old after the server came back | The page searched again only when the list had changed | It also searches again once it is connected |
+| Clicks got lost while a sheet was turning | The browser hands them to the whole document during the animation | The click ends the turn and goes to the button below it |
+| Titles were cut to a few letters in a small window | The tags took the room | Tags move below the title on narrow paper |
+| The API answered 404 behind a reverse proxy | Its routes were missing under the proxy's path | One function now adds every route, and a test checks it |
+| The load tester `ab` froze with keep-alive | Not proven. I think the two disagree about HTTP/1.0 | I wrote a [small load tester](./bench/load.c) in C |
+
+<br />
+
+## <img src="./bukuserver-blood/readme/icons/fang.svg" width="26" height="26" align="absmiddle" alt="" />&nbsp; What still bites
+
+- **Two searches missed my goal of 20×.** Searching inside words reaches 17× and regex 18×.
+- **Blood is pre-alpha.** Its SQLite writer is new too, so back up your bookmarks first.
+- **It is for your own computer only.** The server listens on 127.0.0.1 and speaks plain HTTP.
+- **Some things are missing:** the Swagger pages, the translations, and page titles in a few old text encodings. The notebook page is in Thai.
+
+<br />
+
+<a name="try"></a>
+
+## <img src="./bukuserver-blood/readme/icons/terminal.svg" width="26" height="26" align="absmiddle" alt="" />&nbsp; Try it
+
+You need [Blood](https://blood-lang.org/) 0.0.23. I have only run this on a Mac with Apple silicon. Build the server:
+
+```bash
+mkdir -p bench/work && cd bukuserver-blood && ~/.blood/bin/blood build -o ../bench/work/bukuserver_blood && cd ..
+```
+
+Start it on a copy of your bookmarks:
+
+```bash
+cp ~/.local/share/buku/bookmarks.db /tmp/try.db && BUKUSERVER_DB_FILE=/tmp/try.db bench/work/bukuserver_blood 5001
+```
+
+Then open <http://127.0.0.1:5001>. Settings and the details are in [its own README](./bukuserver-blood/README.md) (in Thai).
+
+<br />
+
+<sub>buku is made by [Arun Prakash Jana](https://github.com/jarun) and its contributors, under the [GPLv3](./LICENSE). The two cartoons were drawn with Codex.</sub>
+
+<a name="manual"></a>
+
+---
+
+<p align="center"><i>From here on this is the README of the original project, unchanged.</i></p>
+
 <h1 align="center">buku</h1>
 
 <p align="center">
