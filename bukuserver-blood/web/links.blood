@@ -1,0 +1,81 @@
+namespace bukuserver_blood
+
+/// Builds a URL as Flask's url_for() does: urlencode() that leaves "!$'()*,/:;?@" alone.
+pub fn with_query(path: str, pairs: [(str, str)]) -> str {
+    let url: str = path.clone()
+    for i in 0..pairs.len {
+        url.push(if i == 0 { "?" } else { "&" })
+        push_url_text(mut url, pairs[i].0)
+        url.push("=")
+        push_url_text(mut url, pairs[i].1)
+    }
+    url
+}
+
+priv fn push_url_text(mut out: str, text: str) {
+    for i in 0..text.len() {
+        let c: u8 = text.byte(i)
+        if is_query_safe(c) {
+            out.push(text[i..i + 1])
+        } else if c == ' ' {
+            out.push("+")
+        } else {
+            push_percent(mut out, c)
+        }
+    }
+}
+
+priv fn is_query_safe(c: u8) -> bool {
+    std.text.is_ascii_alnum(c) || match c {
+        '_' | '.' | '-' | '~' | '!' | '$' | '\'' | '(' | ')' | '*' | ',' | '/' | ':' | ';' | '?' | '@' => true,
+        _ => false,
+    }
+}
+
+priv fn push_percent(mut out: str, c: u8) {
+    out.push("%")
+    std.enc.push_hex_in(mut out, [c], 1, .Upper)
+}
+
+/// For links that a script handles, or that only look like one.
+pub fn dead_link() -> html.Url { html.Url.raw_trusted("javascript:void(0)") }
+
+/// A Location value: everything outside printable ASCII is percent-encoded, so it cannot split the header.
+pub fn location_of(url: str) -> str {
+    let out: str = ""
+    for i in 0..url.len() {
+        let c: u8 = url.byte(i)
+        if c <= ' ' || c >= 127 || c == '"' || c == '<' || c == '>' || c == '\\' {
+            push_percent(mut out, c)
+        } else {
+            out.push(url[i..i + 1])
+        }
+    }
+    out
+}
+
+/// Whether a redirect to `target` stays on this server; port of flask_admin.helpers.is_safe_url().
+pub fn is_safe_target(target: str, host: str) -> bool {
+    let seen: str = target.clone()
+    for _ in 0..MAX_NESTED_TARGETS {
+        let plain: str = without_controls(seen).replace("\\", "/")
+        let .Some(parts) = split_url(plain) else { return false }
+        if !parts.scheme.is_empty() && parts.scheme != "http" && parts.scheme != "https" { return false }
+        if parts.netloc.is_empty() && (!parts.scheme.is_empty() || plain.starts_with("//")) { return false }
+        if !parts.netloc.is_empty() && parts.netloc != host { return false }
+        let query: Vec<(str, str)> = http.Form.parse(parts.query)
+        let .Some(nested) = http.Form.get_cloned(query, "url") else { return true }
+        seen = nested
+    }
+    false
+}
+
+priv const MAX_NESTED_TARGETS: u64 = 4
+
+priv fn without_controls(text: str) -> str {
+    let bytes: Vec<u8> = []
+    for i in 0..text.len() {
+        if text.byte(i) > ' ' { bytes.push(text.byte(i)) }
+    }
+    bytes.into_str() ?? ""
+}

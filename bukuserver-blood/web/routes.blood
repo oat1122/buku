@@ -1,0 +1,78 @@
+namespace bukuserver_blood
+
+/// The first route id of the pages; the ids below belong to the API.
+pub const FIRST_WEB_ROUTE: u32 = 100
+/// Each page also has a route under the reverse proxy prefix, this far above its own id.
+pub const PROXIED_ROUTES: u32 = 1000
+
+@derive(Copy, Eq, Show)
+pub enum WebRoute {
+    Home, HomeSearch,
+    BookmarkList, BookmarkLastPage, BookmarkNew, BookmarkCreate, BookmarkEdit, BookmarkUpdate, BookmarkDetails, BookmarkDelete,
+    BookmarkSwap, BookmarkReorder,
+    TagList, TagLastPage, TagRefresh, TagEdit, TagUpdate, TagDelete,
+    Statistic, StatisticRefresh,
+    BukuserverFile, AdminFile, PagesFile,
+    Favicon,
+    AddSlash,
+}
+
+priv const WEB_ROUTES: [(http.Method, str, WebRoute); 33] = [
+    (.Get, "/", .Home),
+    (.Post, "/", .HomeSearch),
+    (.Get, "/bookmark/", .BookmarkList),
+    (.Get, "/bookmark/last-page", .BookmarkLastPage),
+    (.Get, "/bookmark/new/", .BookmarkNew),
+    (.Post, "/bookmark/new/", .BookmarkCreate),
+    (.Get, "/bookmark/edit/", .BookmarkEdit),
+    (.Post, "/bookmark/edit/", .BookmarkUpdate),
+    (.Get, "/bookmark/details/", .BookmarkDetails),
+    (.Post, "/bookmark/delete/", .BookmarkDelete),
+    (.Post, "/bookmark/swap", .BookmarkSwap),
+    (.Post, "/bookmark/reorder", .BookmarkReorder),
+    (.Get, "/tag/", .TagList),
+    (.Get, "/tag/last-page", .TagLastPage),
+    (.Post, "/tag/refresh", .TagRefresh),
+    (.Get, "/tag/edit/", .TagEdit),
+    (.Post, "/tag/edit/", .TagUpdate),
+    (.Post, "/tag/delete/", .TagDelete),
+    (.Get, "/statistic/", .Statistic),
+    (.Post, "/statistic/", .StatisticRefresh),
+    (.Get, "/static/bukuserver/*path", .BukuserverFile),
+    (.Get, "/static/admin/*path", .AdminFile),
+    (.Get, "/static/pages/*path", .PagesFile),
+    (.Get, "/favicon.ico", .Favicon),
+    (.Get, "/bookmark", .AddSlash),
+    (.Get, "/bookmark/new", .AddSlash),
+    (.Get, "/bookmark/edit", .AddSlash),
+    (.Get, "/bookmark/details", .AddSlash),
+    (.Get, "/tag", .AddSlash),
+    (.Get, "/tag/edit", .AddSlash),
+    (.Get, "/statistic", .AddSlash),
+    (.Post, "/bookmark/new", .AddSlash),
+    (.Post, "/bookmark/edit", .AddSlash),
+]
+
+pub fn web_route(id: u32) -> Option<WebRoute> {
+    let own: u32 = if id >= FIRST_WEB_ROUTE + PROXIED_ROUTES { id - PROXIED_ROUTES } else { id }
+    if own < FIRST_WEB_ROUTE { return .None }
+    let at: u64 = (own - FIRST_WEB_ROUTE).to_u64()
+    if at < WEB_ROUTES.len { .Some(WEB_ROUTES[at].2) } else { .None }
+}
+
+/// Adds the pages to the router of the server, with and without the reverse proxy prefix.
+pub fn web_routes(mut b: http.RouterBuilder) needs { Settings } fails { http.RouteConflict } {
+    let prefix: str = Settings.config().reverse_proxy_path
+    for i in 0..WEB_ROUTES.len {
+        let (method, pattern, route) = WEB_ROUTES[i]
+        let plan: http.BodyPlan = plan_of(route)
+        let id: u32 = FIRST_WEB_ROUTE + i.to_u32()
+        b.add_with_plan(method, pattern, id, plan)?
+        if prefix.starts_with("/") && !prefix.ends_with("/") { b.add_with_plan(method, "$prefix$pattern", id + PROXIED_ROUTES, plan)? }
+    }
+}
+
+/// Saving a bookmark may fetch its web page, which must not hold up the other requests.
+priv fn plan_of(route: WebRoute) -> http.BodyPlan {
+    if route is .BookmarkCreate | .BookmarkUpdate { http.BodyPlan.Worker {} } else { http.BodyPlan.Buffer {} }
+}

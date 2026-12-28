@@ -1,0 +1,18 @@
+namespace bukuserver_blood
+
+/// The javascript: link of templates/bukuserver/bookmarklet.url; it opens /bookmarklet of this server in a popup.
+pub fn bookmarklet(visit: Visit) -> html.Url {
+    let scheme: str = if visit.https { "https" } else { "http" }
+    let host: str = if is_plain_host(visit.host) { visit.host.clone() } else { "localhost" }
+    html.Url.raw_trusted("$BEFORE_ADDRESS$scheme://$host${visit.config.reverse_proxy_path}/bookmarklet$AFTER_ADDRESS")
+}
+
+/// The Host header comes from the client and lands in a script, so only host characters may pass.
+priv fn is_plain_host(host: str) -> bool {
+    std.text.skip_bytes(host, 0, { c =>
+        std.text.is_ascii_alnum(c) || c == '.' || c == ':' || c == '-' || c == '_' || c == '[' || c == ']'
+    }) == host.len() && !host.is_empty()
+}
+
+priv const BEFORE_ADDRESS: str = r#"javascript:void%20function(){var%20e=location.href,t=document.title.trim()||%22%22,o=document.getSelection().toString().trim()||(document.querySelector(%22meta[name$=description%20i],%20meta[property$=description%20i]%22)||{}).content||%22%22;o.length%3E4e3%26%26(o=o.substr(0,4e3)+%22...%22,alert(%22The%20selected%20text%20is%20too%20long,%20it%20will%20be%20truncated.%22)),e=%22"#
+priv const AFTER_ADDRESS: str = r#"%3Furl=%22+encodeURIComponent(e)+%22%26title=%22+encodeURIComponent(t)+%22%26description=%22+encodeURIComponent(o),window.open(e,%22_blank%22,%22menubar=no,%20height=700,%20width=800,%20toolbar=no,%20scrollbars=yes,%20status=no,%20dialog=1%22)}();"#

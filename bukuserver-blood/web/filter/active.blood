@@ -1,0 +1,45 @@
+namespace bukuserver_blood
+
+/// A filter that the URL asks for; `index` is its position in the filter menu.
+@derive(Eq, Show)
+pub struct ActiveFilter { index: u64, value: str }
+
+pub struct FilterRequest { active: Vec<ActiveFilter>, invalid: Vec<str> }
+
+/// Reads the `flt<position>_<slug>=<value>` parameters, ordered by position as text.
+pub fn read_filters(args: [(str, str)], kinds: [FilterKind]) -> FilterRequest {
+    let found: Vec<(str, ActiveFilter)> = []
+    let seen: Set<str> = Set.new()
+    let invalid: Vec<str> = []
+    for i in 0..args.len {
+        let .Some((position, slug)) = filter_name(args[i].0) else { continue }
+        if !seen.insert(args[i].0.clone()) { continue }
+        let .Some(index) = std.slice.find_index(kinds, { kind => kind.slug == slug }) else { continue }
+        let value: str = args[i].1.clone()
+        if filter_value(kinds[index], value) is .None {
+            invalid.push(value)
+        } else {
+            found.push((position, ActiveFilter { index, value }))
+        }
+    }
+    found.sort_by({ a, b => a.0.cmp(b.0) })
+    FilterRequest { active: [entry.1.clone() for entry in found], invalid }
+}
+
+pub fn is_filter_name(name: str) -> bool { filter_name(name) is .Some(_) }
+
+/// "flt0_id_equals" → ("0", "id_equals").
+priv fn filter_name(name: str) -> Option<(str, str)> {
+    if !name.starts_with("flt") { return .None }
+    let at: u64 = name.find("_") catch { std.NotFound => return .None }
+    .Some((name[3..at].clone(), name[at + 1..name.len()].clone()))
+}
+
+/// The parameters that repeat the active filters in a link, numbered from 0.
+pub fn filter_pairs(active: [ActiveFilter], kinds: [FilterKind]) -> Vec<(str, str)> {
+    let pairs: Vec<(str, str)> = []
+    for i in 0..active.len {
+        if active[i].index < kinds.len { pairs.push(("flt${i}_${kinds[active[i].index].slug}", active[i].value.clone())) }
+    }
+    pairs
+}

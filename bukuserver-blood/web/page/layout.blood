@@ -1,0 +1,94 @@
+namespace bukuserver_blood
+
+@derive(Copy, Eq, Show)
+pub enum NavTab { Home, Bookmarks, Tags, Statistic }
+
+pub struct WebPage {
+    tab: NavTab,
+    body: html.Html,
+    /// Paths under /static/, loaded after the common ones.
+    styles: Vec<str> = [],
+    scripts: Vec<str> = [],
+    /// Whether the page may stay open in the window of the bookmarklet.
+    keeps_popup: bool = false,
+    status: u16 = 200,
+}
+
+pub const SELECT2_STYLES: [str; 2] = [
+    "admin/vendor/select2/select2.css?v=3.5.2", "admin/vendor/select2/select2-bootstrap4.css?v=1.4.6",
+]
+
+/// The themes in static/admin/bootstrap/bootstrap4/swatch/.
+priv const THEMES: [str; 22] = [
+    "cerulean", "cosmo", "cyborg", "darkly", "default", "flatly", "journal", "litera", "lumen", "lux", "materia", "minty", "pulse",
+    "sandstone", "simplex", "sketchy", "slate", "solar", "spacelab", "superhero", "united", "yeti",
+]
+
+pub fn show_page(mut visit: Visit, move page: WebPage) -> http.Response {
+    let alerts: html.Html = take_alerts(mut visit, page.tab)
+    let switching: bool = visit.config.db_switch != .Disabled
+    let known: bool = std.slice.find_index(THEMES, { theme => theme == visit.config.theme }) is .Some(_)
+    let theme: str = if known { visit.config.theme.clone() } else { "default" }
+    let title: str = tab_title(page.tab)
+    http.Response.html(page.status, html"""
+<!DOCTYPE html>
+<html>
+  <head>
+    <title>$title - buku server</title>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    ${style(visit, "admin/bootstrap/bootstrap4/swatch/$theme/bootstrap.min.css?v=4.6.2")}
+    ${style(visit, "admin/admin/css/bootstrap4/admin.css?v=1.1.1")}
+    ${style(visit, "admin/bootstrap/bootstrap4/css/font-awesome.min.css?v=4.7.0")}
+    ${style(visit, "bukuserver/css/modal.css")}
+    ${html.each(page.styles, { path => style(visit, path) })}
+    ${style(visit, "pages/layout.css")}
+    ${html.when(switching) { db_switch_head(visit) }}
+    ${html.when(!page.keeps_popup) { popup_script(visit, "pages/close_popup.js") }}
+  </head>
+  <body>
+    <div class="container">
+      ${navbar(visit, page.tab)}
+      $alerts
+      <h4 class="mb-4">$title</h4>
+      ${page.body}
+    </div>
+    ${script(visit, "admin/vendor/jquery.min.js?v=3.5.1")}
+    ${script(visit, "admin/bootstrap/bootstrap4/js/popper.min.js?v=1.16.1")}
+    ${script(visit, "admin/bootstrap/bootstrap4/js/bootstrap.min.js?v=4.6.2")}
+    ${script(visit, "admin/vendor/select2/select2.min.js?v=3.5.2")}
+    ${script(visit, "admin/admin/js/helpers.js?v=1.0.0")}
+    ${html.when(page.keeps_popup) { popup_script(visit, "pages/popup.js") }}
+    ${html.each(page.scripts, { path => script(visit, path) })}
+  </body>
+</html>
+""")
+}
+
+pub fn static_url(visit: Visit, path: str) -> str { "${visit.config.reverse_proxy_path}/static/$path" }
+
+pub fn script(visit: Visit, path: str) -> html.Html { html"<script src=\"${static_url(visit, path)}\"></script>" }
+
+priv fn popup_script(visit: Visit, path: str) -> html.Html {
+    html"<script src=\"${static_url(visit, path)}\" data-popup=\"${popup_of(visit)}\"></script>"
+}
+
+pub fn style(visit: Visit, path: str) -> html.Html { html"<link href=\"${static_url(visit, path)}\" rel=\"stylesheet\">" }
+
+pub fn tab_title(tab: NavTab) -> str {
+    match tab {
+        .Home => "Home",
+        .Bookmarks => "Bookmarks",
+        .Tags => "Tags",
+        .Statistic => "Statistic",
+    }
+}
+
+pub fn tab_path(tab: NavTab) -> str {
+    match tab {
+        .Home => "/",
+        .Bookmarks => "/bookmark/",
+        .Tags => "/tag/",
+        .Statistic => "/statistic/",
+    }
+}

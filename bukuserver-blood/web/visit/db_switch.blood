@@ -1,0 +1,35 @@
+namespace bukuserver_blood
+
+/// "/data/work.db" → "work", as BukuDb.dbname does.
+pub fn db_name_of(file: str) -> str {
+    let end: u64 = if file.ends_with(".db") { file.len() - 3 } else { file.len() }
+    file[std.num.min(end_of_dir(file), end)..end].clone()
+}
+
+/// The file that `?db=<name>` stands for: "<name>.db" next to the current database. `.None` for an invalid name.
+pub fn db_file_of(name: str, current: str) -> Option<str> {
+    if name.is_empty() || name.contains("/") || name.contains("\0") { return .None }
+    .Some("${current[0..end_of_dir(current)]}$name.db")
+}
+
+priv fn end_of_dir(file: str) -> u64 {
+    let at: u64 = file.rfind("/") catch { std.NotFound => return 0 }
+    at + 1
+}
+
+@derive(Eq, Show)
+pub enum DbSwitch { Switched, Disabled, BadName, NotFound { file: str } }
+
+/// Opens another database of the same directory when the settings allow it.
+pub fn switch_db(name: str, mode: DbSwitchMode) -> DbSwitch
+    needs { Store, std.sys.Fs }
+    fails { StoreError }
+{
+    if mode == .Disabled { return .Disabled }
+    let current: str = Store.path()
+    let .Some(file) = db_file_of(name, current) else { return .BadName }
+    if file == current { return .Switched }
+    if mode == .SameDirExisting && !(std.sys.Fs.exists(file) ?? false) { return .NotFound { file } }
+    Store.switch(file)?
+    .Switched
+}

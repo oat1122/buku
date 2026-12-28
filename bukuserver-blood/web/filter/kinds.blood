@@ -1,0 +1,107 @@
+namespace bukuserver_blood
+
+/// What a list filter does with its value.
+@derive(Copy, Eq, Show)
+pub enum FilterRule {
+    /// Runs in the store, not on the rows.
+    Search { markers: bool, all_keywords: bool, deep: bool, regex: bool },
+    /// Sorts by a field in the store; the value is the direction.
+    OrderBy,
+    /// Sorts rows with the tag to one end in the store; the value is the tag.
+    OrderWithTag { first: bool },
+    Equals, NotEquals, InList, NotInList, Contains, NotContains,
+    GreaterThan, SmallerThan, TopX, BottomX, TopMostCommon,
+    NetlocMatch,
+    HasTag, LacksTag, TagCountEquals, TagCountNotEquals, TagCountGreater, TagCountSmaller,
+}
+
+/// One entry of the filter menu. The position in its list is the index that the page scripts use.
+@derive(Eq, Show)
+pub struct FilterKind { group: str, operation: str, slug: str, rule: FilterRule }
+
+pub fn bookmark_filters() -> Vec<FilterKind> {
+    let kinds: Vec<FilterKind> = search_filters()
+    add_kinds(mut kinds, "id", [
+        ("equals", .Equals), ("not equals", .NotEquals), ("in list", .InList), ("not in list", .NotInList),
+        ("greater than", .GreaterThan), ("smaller than", .SmallerThan), ("top X", .TopX), ("bottom X", .BottomX),
+    ])
+    add_kinds(mut kinds, "url", [
+        ("netloc match", .NetlocMatch), ("equals", .Equals), ("not equals", .NotEquals), ("in list", .InList),
+        ("not in list", .NotInList), ("contains", .Contains), ("not contains", .NotContains),
+    ])
+    add_kinds(mut kinds, "title", [
+        ("equals", .Equals), ("not equals", .NotEquals), ("in list", .InList), ("not in list", .NotInList),
+        ("contains", .Contains), ("not contains", .NotContains),
+    ])
+    add_kinds(mut kinds, "tags", [
+        ("contain", .HasTag), ("not contain", .LacksTag), ("number equal", .TagCountEquals), ("number not equal", .TagCountNotEquals),
+        ("number greater than", .TagCountGreater), ("number smaller than", .TagCountSmaller),
+    ])
+    add_kinds(mut kinds, "order", [
+        ("by index", .OrderBy), ("by url", .OrderBy), ("by netloc", .OrderBy), ("by title", .OrderBy), ("by description", .OrderBy),
+        ("by tags", .OrderBy), ("with tag first", .OrderWithTag { first: true }), ("with tag last", .OrderWithTag { first: false }),
+    ])
+    kinds
+}
+
+pub fn tag_filters() -> Vec<FilterKind> {
+    let kinds: Vec<FilterKind> = []
+    add_kinds(mut kinds, "name", [
+        ("equals", .Equals), ("not equals", .NotEquals), ("in list", .InList), ("not in list", .NotInList),
+        ("contains", .Contains), ("not contains", .NotContains),
+    ])
+    add_kinds(mut kinds, "usage_count", [
+        ("equals", .Equals), ("not equals", .NotEquals), ("in list", .InList), ("not in list", .NotInList),
+        ("greater than", .GreaterThan), ("smaller than", .SmallerThan), ("top X", .TopX), ("bottom X", .BottomX),
+        ("top most common", .TopMostCommon),
+    ])
+    kinds
+}
+
+/// "search", "search regex", … "search markers, match all, deep": every combination that makes sense.
+priv fn search_filters() -> Vec<FilterKind> {
+    let kinds: Vec<FilterKind> = []
+    for markers in [false, true] {
+        for all_keywords in [false, true] {
+            for deep in [false, true] {
+                for regex in [false, true] {
+                    if regex && (deep || all_keywords) { continue }
+                    let operation: str = search_operation(.{ markers, all_keywords, deep, regex })
+                    kinds.push(filter_kind("buku", operation, .Search { markers, all_keywords, deep, regex }))
+                }
+            }
+        }
+    }
+    kinds
+}
+
+@derive(Copy)
+pub struct SearchMode { markers: bool, all_keywords: bool, deep: bool, regex: bool }
+
+pub fn search_operation(mode: SearchMode) -> str {
+    let parts: Vec<str> = []
+    if mode.markers { parts.push("markers") }
+    if mode.all_keywords { parts.push("match all") }
+    if mode.deep { parts.push("deep") }
+    if mode.regex { parts.push("regex") }
+    "search ${std.text.join(parts, ", ")}".trim()
+}
+
+priv fn add_kinds(mut kinds: Vec<FilterKind>, group: str, operations: [(str, FilterRule)]) {
+    for i in 0..operations.len { kinds.push(filter_kind(group, operations[i].0, operations[i].1)) }
+}
+
+priv fn filter_kind(group: str, operation: str, rule: FilterRule) -> FilterKind {
+    FilterKind { group: group.clone(), operation: operation.clone(), slug: filter_slug(group, operation), rule }
+}
+
+/// ("usage_count", "top X") → "usagecount_top_x", as Flask-Admin names its URL parameters.
+pub fn filter_slug(group: str, operation: str) -> str {
+    "${group.replace("_", "")} $operation".lower().replace(",", "").replace(" ", "_")
+}
+
+/// The character that keeps up to 62 filters sortable in "flt<position>_<slug>"; see filters_fix.js.
+pub fn filter_position(index: u64) -> str {
+    let digits: str = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+    if index < digits.len() { digits[index..index + 1].clone() } else { "z" }
+}

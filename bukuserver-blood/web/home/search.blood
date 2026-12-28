@@ -1,0 +1,42 @@
+namespace bukuserver_blood
+
+/// The search form of the home page and the navigation bar: leads to the bookmark list with the matching filters.
+pub fn search_redirect(visit: Visit) -> http.Response {
+    let regex: bool = is_checked(visit, "regex")
+    let mode = SearchMode {
+        regex, markers: is_checked(visit, "markers"),
+        all_keywords: !regex && is_checked(visit, "all_keywords"), deep: !regex && is_checked(visit, "deep"),
+    }
+    let slug: str = filter_slug("buku", search_operation(mode))
+    let keyword: str = field(visit, "keyword")
+    if !mode.markers { return redirect_page(link_to(visit, "/bookmark/", [("flt_$slug", keyword)])) }
+    let parts: Vec<str> = split_by_marker(keyword)
+    let pairs: Vec<(str, str)> = [("flt${filter_position(i)}_$slug", parts[i].clone()) for i in 0..parts.len()]
+    redirect_page(link_to(visit, "/bookmark/", pairs))
+}
+
+/// A checkbox as WTForms reads it.
+priv fn is_checked(visit: Visit, name: str) -> bool {
+    let value: str = field(visit, name)
+    !(value.is_empty() || value == "false" || value == "False")
+}
+
+/// "abc :def #tag" → ["abc", ":def", "#tag"]; port of split_by_marker() in buku.py.
+pub fn split_by_marker(text: str) -> Vec<str> {
+    let parts: Vec<str> = []
+    let from: u64 = 0
+    let gap: u64 = 0
+    for i in 0..text.len() {
+        let c: u8 = text.byte(i)
+        if std.text.is_ascii_space(c) { continue }
+        if is_marker(c) && gap < i {
+            parts.push(text[from..gap].clone())
+            from = i
+        }
+        gap = i + 1
+    }
+    parts.push(text[from..text.len()].clone())
+    parts
+}
+
+priv fn is_marker(c: u8) -> bool { c == '.' || c == ':' || c == '>' || c == '#' || c == '*' }

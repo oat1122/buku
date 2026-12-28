@@ -1,0 +1,11 @@
+namespace bukuserver_blood
+
+/// A number in a parameter or form field, or `.None` for anything else. Like int() it allows spaces around and a plus sign.
+pub fn parse_number(text: str) -> Option<i64> {
+    let digits: str = text.trim()
+    if digits.starts_with("+") && !digits.starts_with("+-") { digits = digits[1..digits.len()].clone() }
+    .Some(std.num.parse_i64(digits) catch {
+        std.Malformed { .. } => return .None,
+        std.Overflow { .. } => return .None,
+    })
+}

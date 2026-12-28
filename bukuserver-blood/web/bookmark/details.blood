@@ -1,0 +1,94 @@
+namespace bukuserver_blood
+
+/// One bookmark; `id=random` picks from what the filters of the list select.
+pub fn bookmark_details(mut visit: Visit) -> http.Response
+    needs { Store, std.sys.Random }
+    fails { StoreError, std.os.Errno }
+{
+    let random: bool = arg(visit, "id") == "random"
+    let found: Option<Record> = if random { random_bookmark(mut visit)? } else { bookmark_of(arg(visit, "id"))? }
+    let .Some(row) = found else { return missing_record(mut visit, "/bookmark/") }
+    if !arg(visit, "modal").is_empty() { return details_modal(visit, row, random) }
+    let back: str = return_url(visit, "/bookmark/")
+    let tabs: Vec<(str, Option<str>)> = [("List", .Some(back.clone()))]
+    if !visit.config.readonly {
+        tabs.push(("Create", .Some(record_form_url(visit, .Create, back))))
+        tabs.push(("Edit", .Some(record_form_url(visit, .Edit { id: row.id }, back))))
+    }
+    tabs.push(("Details", .None))
+    let body: html.Html = html"${record_tabs(tabs)}${details_table(visit, row)}"
+    show_page(mut visit, WebPage {
+        tab: .Bookmarks, body, keeps_popup: true,
+        styles: [BOOKMARK_STYLE.clone()],
+        scripts: ["admin/admin/js/details_filter.js?v=1.0.0", "pages/details.js"],
+    })
+}
+
+/// The bookmark that `id=` names; anything that is not a number names none.
+pub fn bookmark_of(text: str) -> Option<Record> needs { Store } fails { StoreError } {
+    let .Some(id) = parse_number(text) else { return .None }
+    Store.by_id(id)?
+}
+
+pub fn missing_record(mut visit: Visit, fallback: str) -> http.Response {
+    add_flash(mut visit.session, .Error, "Record does not exist.")
+    redirect_page(return_url(visit, fallback))
+}
+
+priv fn random_bookmark(mut visit: Visit) -> Option<Record>
+    needs { Store, std.sys.Random }
+    fails { StoreError, std.os.Errno }
+{
+    let kinds: Vec<FilterKind> = bookmark_filters()
+    let state: ListState = read_list_state(mut visit, kinds)
+    let rows: Vec<Record> = bookmark_rows(mut visit, state.active, kinds)?
+    if rows.is_empty() { return .None }
+    let number: u64 = 0
+    for byte in std.sys.Random.bytes(7)? { number = number * 256 + byte.to_u64() }
+    rows.get_cloned(number % rows.len())
+}
+
+priv fn details_modal(visit: Visit, row: Record, random: bool) -> http.Response {
+    let own: str = link_to(visit, "/bookmark/details/", [("id", "${row.id}"), ("url", arg(visit, "url"))])
+    let title: html.Html = html"""
+${html.when(random) { html"""
+<button id="modal-random" class="btn btn-secondary" title="Pick another"><span class="fa fa-repeat"></span></button>
+""" }}
+<a href="$own">View Record #${row.id}</a>
+"""
+    http.Response.html(200, html"""
+${modal_header(title)}
+<div class="modal-body">${details_table(visit, row)}</div>
+${script(visit, "admin/admin/js/details_filter.js?v=1.0.0")}
+${script(visit, "pages/details.js")}
+""")
+}
+
+priv fn details_table(visit: Visit, row: Record) -> html.Html {
+    html"""
+<div class="form-inline fa_filter_container col-lg-6">
+  <label for="fa_filter">Filter</label>
+  <input id="fa_filter" type="text" class="ml-3 form-control">
+</div>
+<table class="table table-hover table-bordered searchable">
+  ${details_row("Index", html"<div class=\"id\">${row.id}</div>")}
+  ${details_row("URL", html"<div class=\"link\">${details_link(visit, row.url)}</div>")}
+  ${details_row("Title", html"<div class=\"title\">${row.title.clone() ?? ""}</div>")}
+  ${details_row("Tags", html"<div class=\"tag-list\">${tag_badges(visit, row.tags)}</div>")}
+  ${details_row("Description", html"<div class=\"description\">${row.desc}</div>")}
+</table>
+"""
+}
+
+priv fn details_row(label: str, value: html.Html) -> html.Html { html"<tr><td><b>$label</b></td><td>$value</td></tr>" }
+
+priv fn details_link(visit: Visit, url: str) -> html.Html {
+    let netloc: str = netloc_of(url) ?? ""
+    let link: html.Html = if scheme_of(url).is_empty() { html"$url" } else { bookmark_link(visit, url, url) }
+    if netloc.is_empty() { return link }
+    let same_site: str = filtered_url(visit, "url_netloc_match", netloc)
+    if visit.config.disable_favicon {
+        return html"${badge(same_site, "success", html"<span class=\"netloc\">netloc:$netloc</span>")} $link"
+    }
+    html"<a href=\"$same_site\">${favicon(netloc)}</a> $link"
+}

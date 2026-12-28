@@ -1,0 +1,90 @@
+namespace bukuserver_blood
+
+/// What the URL of a list page says: page, size, order and filters. Links between list pages are built from it.
+@derive(Eq, Show)
+pub struct ListState {
+    /// From 0; negative counts from the end.
+    page: i64 = 0,
+    page_size: u64,
+    /// The column that the rows are sorted by.
+    sort: Option<i64> = .None,
+    desc: bool = false,
+    search: str = "",
+    /// Unknown parameters, kept in every link.
+    extra: Vec<(str, str)> = [],
+    active: Vec<ActiveFilter> = [],
+}
+
+/// Reads the state; an unusable filter value becomes an error message on the page.
+pub fn read_list_state(mut visit: Visit, kinds: [FilterKind]) -> ListState {
+    let read: FilterRequest = read_filters(visit.args, kinds)
+    for value in read.invalid { add_flash(mut visit.session, .Error, "Invalid Filter Value: $value") }
+    let asked: i64 = parse_number(arg(visit, "page_size")) ?? 0
+    ListState {
+        page: parse_number(arg(visit, "page")) ?? 0,
+        page_size: if asked > 0 { asked.to_u64() } else { visit.config.per_page },
+        sort: parse_number(arg(visit, "sort")),
+        desc: (parse_number(arg(visit, "desc")) ?? 0) != 0,
+        search: arg(visit, "search"),
+        extra: extra_args(visit.args),
+        active: read.active.clone(),
+    }
+}
+
+priv fn extra_args(args: [(str, str)]) -> Vec<(str, str)> {
+    let extra: Vec<(str, str)> = []
+    for i in 0..args.len {
+        let name: str = args[i].0.clone()
+        let known: bool = match name {
+            "page" | "page_size" | "sort" | "desc" | "search" => true,
+            _ => name.starts_with("flt"),
+        }
+        if !known && !extra.any({ pair => pair.0 == name }) { extra.push((name, args[i].1.clone())) }
+    }
+    extra
+}
+
+/// The parameters of a link to this state, in the order that Flask-Admin writes them.
+pub fn list_pairs(state: ListState, kinds: [FilterKind]) -> Vec<(str, str)> {
+    let pairs: Vec<(str, str)> = []
+    if state.page != 0 { pairs.push(("page", "${state.page}")) }
+    if state.sort is .Some(column) { pairs.push(("sort", "$column")) }
+    if state.desc { pairs.push(("desc", "1")) }
+    if !state.search.is_empty() { pairs.push(("search", state.search.clone())) }
+    pairs.append_cloned(state.extra)
+    pairs.push(("page_size", "${state.page_size}"))
+    pairs.append_cloned(filter_pairs(state.active, kinds))
+    pairs
+}
+
+pub fn page_count(rows: u64, page_size: u64) -> u64 {
+    if page_size == 0 { return 0 }
+    rows / page_size + (if rows % page_size == 0 { 0 } else { 1 })
+}
+
+/// The positions of the rows on this page; empty past the end, like indexing the pages in Python.
+pub fn page_range(state: ListState, rows: u64) -> (u64, u64) {
+    let pages: i64 = page_count(rows, state.page_size).to_i64()
+    let page: i64 = if state.page < 0 { state.page.saturating_add(pages) } else { state.page }
+    if page < 0 || page >= pages { return (0, 0) }
+    let from: u64 = page.to_u64() * state.page_size
+    (from, from + std.num.min(state.page_size, rows - from))
+}
+
+/// Answer of "last-page": this list at its last page, keeping the other parameters as they were sent.
+pub fn last_page_url(visit: Visit, state: ListState, rows: u64) -> str {
+    let pairs: Vec<(str, str)> = []
+    let last: u64 = std.num.max(page_count(rows, state.page_size), 1) - 1
+    let placed: bool = false
+    for (name, value) in visit.args {
+        if pairs.any({ pair => pair.0 == name }) { continue }
+        if name == "page" {
+            placed = true
+            pairs.push(("page", "$last"))
+        } else {
+            pairs.push((name.clone(), value.clone()))
+        }
+    }
+    if !placed { pairs.push(("page", "$last")) }
+    link_to(visit, visit.path.replace("last-page", ""), pairs)
+}

@@ -1,0 +1,64 @@
+namespace bukuserver_blood
+
+pub fn navbar(visit: Visit, active: NavTab) -> html.Html {
+    let tabs: Vec<NavTab> = [.Home, .Bookmarks, .Tags, .Statistic]
+    html"""
+<nav class="navbar navbar-expand-lg navbar-dark bg-dark mb-2" role="navigation">
+  <button class="navbar-toggler" type="button" data-toggle="collapse" data-target="#admin-navbar-collapse"
+          aria-controls="admin-navbar-collapse" aria-expanded="false" aria-label="Toggle navigation">
+    <span class="navbar-toggler-icon"></span>
+  </button>
+  <div class="collapse navbar-collapse" id="admin-navbar-collapse">
+    <a class="navbar-brand" href="${link_to(visit, "/", [])}">buku server${db_name(visit, "")}</a>
+    <ul class="nav navbar-nav mr-auto">
+      ${html.each(tabs, { tab => html"""
+      <li class="${if tab == active { "active" } else { "" }}">
+        <a class="nav-link" href="${link_to(visit, tab_path(tab), [])}">${tab_title(tab)}</a>
+      </li>
+      """ })}
+    </ul>
+    ${html.when(active == .Home || active == .Statistic) { quick_search(visit) }}
+    ${db_name(visit, "popup navbar-brand")}
+  </div>
+</nav>
+"""
+}
+
+priv fn quick_search(visit: Visit) -> html.Html {
+    html"""
+<form class="form-inline navbar-right" style="gap:.275rem" action="${link_to(visit, "/", [])}" method="POST">
+  <div class="d-inline-block align-middle">
+    <input class="form-control" id="inputKeywords" placeholder="Search bookmark" name="keyword">
+    <input type="hidden" name="markers" value="true">
+    <input type="hidden" name="all_keywords" value="true">
+  </div>
+  <button type="submit" class="btn btn-secondary">Search</button>
+</form>
+"""
+}
+
+priv fn db_name(visit: Visit, extra_class: str) -> html.Html {
+    let switching: bool = visit.config.db_switch != .Disabled
+    let classes: str = if switching { "dbname dbselector $extra_class" } else { "dbname $extra_class" }
+    let title: str = if switching { "${visit.db_file}\n(click/right-click to switch)" } else { visit.db_file.clone() }
+    html"<div class=\"$classes\" title=\"$title\">${db_name_of(visit.db_file)}</div>"
+}
+
+/// What db_select_menu.js needs.
+@derive(std.Json)
+priv struct DbSwitchTexts {
+    api: str,
+    bookmarklet: str,
+    title: str = "Switching DB file",
+    @std.Json(rename: "retainCaption") retain_caption: str = "Retain in URL to re-apply on page load",
+    @std.Json(rename: "retainTooltip")
+    retain_tooltip: str = "Use this for DB-specific [in-browser] bookmarks or to switch DBs quickly by refreshing the page",
+}
+
+pub fn db_switch_head(visit: Visit) -> html.Html {
+    let texts = DbSwitchTexts { api: link_to(visit, "/api/current_db", []), bookmarklet: link_to(visit, "/bookmarklet", []) }
+    html"""
+<script>const CURRENT_DB = Object.freeze(${html.json(texts)});</script>
+${script(visit, "bukuserver/js/db_select_menu.js")}
+"""
+}

@@ -1,0 +1,67 @@
+namespace bukuserver_blood
+
+/// A filter as bs4_filters.js reads it.
+@derive(std.Json)
+priv struct FilterChoice {
+    index: u64,
+    arg: str,
+    operation: str,
+    options: Option<Vec<Vec<str>>>,
+    @std.Json(rename: "type") widget: Option<str>,
+}
+
+/// The name of a filter group on the page; it differs from the one in the URL for two of them.
+priv fn group_label(group: str) -> str {
+    match group {
+        "id" => "index",
+        "usage_count" => "usage count",
+        _ => group.clone(),
+    }
+}
+
+pub fn filter_menu(kinds: [FilterKind]) -> html.Html {
+    let groups: Vec<str> = []
+    for i in 0..kinds.len {
+        if !groups.contains(kinds[i].group) { groups.push(kinds[i].group.clone()) }
+    }
+    html"""
+<li class="nav-item dropdown">
+  <a class="nav-link dropdown-toggle" data-toggle="dropdown" href="javascript:void(0)">Add Filter</a>
+  <div class="dropdown-menu field-filters">
+    ${html.each(groups, { group => html"""
+    <a href="javascript:void(0)" class="dropdown-item filter" onclick="return false;">${group_label(group)}</a>
+    """ })}
+  </div>
+</li>
+"""
+}
+
+/// The data that bs4_filters.js draws the filter rows from.
+pub fn filter_data(active: [ActiveFilter], kinds: [FilterKind]) -> html.Html {
+    let groups: Map<str, Vec<FilterChoice>> = Map.new()
+    for i in 0..kinds.len {
+        let label: str = group_label(kinds[i].group)
+        let choices: Vec<FilterChoice> = groups.get_cloned(label) ?? []
+        choices.push(filter_choice(kinds[i], i))
+        groups.insert(label, choices)
+    }
+    let rows: Vec<str> = []
+    for i in 0..active.len {
+        let group: str = group_label(kinds[active[i].index].group)
+        rows.push("[${active[i].index},${std.json.encode(group)},${std.json.encode(active[i].value)}]")
+    }
+    html"""
+<div id="filter-groups-data" class="d-none">${std.json.encode(groups)}</div>
+<div id="active-filters-data" class="d-none">[${std.text.join(rows, ",")}]</div>
+"""
+}
+
+priv fn filter_choice(kind: FilterKind, index: u64) -> FilterChoice {
+    FilterChoice {
+        index,
+        arg: kind.slug.clone(),
+        operation: kind.operation.clone(),
+        options: if kind.rule == .OrderBy { .Some([["asc", "natural"], ["desc", "reversed"]]) } else { .None },
+        widget: if kind.rule == .InList || kind.rule == .NotInList { .Some("select2-tags") } else { .None },
+    }
+}

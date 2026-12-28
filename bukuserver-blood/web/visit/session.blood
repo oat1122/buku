@@ -1,0 +1,57 @@
+namespace bukuserver_blood
+
+@derive(Copy, Eq, Show)
+pub enum FlashKind { Success, Error }
+
+@derive(std.Json, Eq, Show)
+pub struct Flash { ok: bool, text: str }
+
+/// Kept in a signed cookie, so the server itself stays stateless.
+@derive(std.Json, Eq, Show)
+pub struct Session {
+    csrf: str = "",
+    flashes: Vec<Flash> = [],
+    /// The bookmark that the next success message links to; 0 for none.
+    saved: i64 = 0,
+}
+
+/// Cookies ignore the port, so the name must differ from the "session" of a Python server on the same host.
+pub const SESSION_COOKIE: str = "buku_session"
+
+priv const MAX_FLASHES: u64 = 5
+priv const MAX_FLASH_BYTES: u64 = 200
+/// Browsers drop cookies over 4096 bytes including the name and attributes.
+priv const MAX_COOKIE_BYTES: u64 = 3800
+
+/// A missing, forged or damaged cookie gives an empty session.
+pub fn read_session(secret: str, cookies: str) -> Session {
+    let .Some(signed) = http.Cookie.get(cookies, SESSION_COOKIE) else { return Session {} }
+    let .Some(payload) = http.Cookie.verify(secret, signed) else { return Session {} }
+    std.json.decode<Session>(payload) ?? Session {}
+}
+
+pub fn session_cookie(secret: str, session: Session, options: http.CookieOptions) -> Option<str> {
+    let signed: str = http.Cookie.sign(secret, std.json.encode(session))
+    if signed.len() > MAX_COOKIE_BYTES {
+        let short: Session = session.clone()
+        short.flashes = []
+        signed = http.Cookie.sign(secret, std.json.encode(short))
+    }
+    http.Cookie.format(SESSION_COOKIE, signed, options)
+}
+
+pub fn add_flash(mut session: Session, kind: FlashKind, text: str) {
+    if session.flashes.len() >= MAX_FLASHES { return }
+    let end: u64 = text.floor_char_boundary(std.num.min(text.len(), MAX_FLASH_BYTES))
+    session.flashes.push(Flash { ok: kind == .Success, text: text[0..end].clone() })
+}
+
+/// The token for a form; made once per session.
+pub fn csrf_token(mut session: Session) -> str needs { std.sys.Random } fails { std.os.Errno } {
+    if session.csrf.is_empty() { session.csrf = random_hex(32)? }
+    session.csrf.clone()
+}
+
+pub fn csrf_matches(session: Session, given: str) -> bool {
+    !session.csrf.is_empty() && std.crypto.ct_eq(session.csrf, given)
+}

@@ -1,0 +1,100 @@
+namespace bukuserver_blood
+
+/// Whether `web_handle` answers the matched route.
+pub fn is_web_route(route: u32) -> bool { route >= FIRST_WEB_ROUTE }
+
+/// Answers every route that `web_routes` adds.
+pub fn web_handle(mut req: http.Request) -> http.Response
+    needs {
+        Store, Fetch, Settings,
+        std.sys.Clock, std.sys.Fs, std.sys.Random, std.sys.Stdio, std.tasks.Tasks,
+    }
+{
+    let .Some(route) = web_route(req.route_id()) else { return http.Response.status(404) }
+    let config: Config = Settings.config()
+    match route {
+        .BukuserverFile => return static_file(req, "bukuserver", config.static_root),
+        .AdminFile => return static_file(req, "admin", config.static_root),
+        .PagesFile => return static_file(req, "pages", config.static_root),
+        .Favicon => return moved(301, "${config.reverse_proxy_path}/static/bukuserver/favicon.svg"),
+        _ => {}
+    }
+    try { answer_page(req, route, config)? } catch {
+        StoreError.Database { detail } => failed_page(detail),
+        StoreError.BadPattern { pattern } => failed_page("unusable pattern: $pattern"),
+        StoreError.Duplicate => failed_page("duplicate URL"),
+        std.os.Errno { code } => failed_page("no random bytes: errno $code"),
+    }
+}
+
+priv fn failed_page(detail: str) -> http.Response needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln("error: cannot answer a page: $detail")
+    http.Response.text(500, "The bookmark database cannot be used right now; see the log of the server.")
+}
+
+priv fn answer_page(req: http.Request, route: WebRoute, config: Config) -> http.Response
+    needs { Store, Fetch, Settings, std.sys.Clock, std.sys.Fs, std.sys.Random, std.tasks.Tasks }
+    fails { StoreError, std.os.Errno }
+{
+    let path: str = page_path(std.bytes.to_str(req.path()) ?? "", config.reverse_proxy_path)
+    let args: Vec<(str, str)> = http.Form.parse(std.bytes.to_str(req.query()) ?? "")
+    if http.Form.get_cloned(args, "db") is .Some(name) { let _ = switch_db(name, config.db_switch)? }
+    let visit: Visit = read_visit(req, path)
+    if route == .AddSlash { return moved(308, slashed_url(visit)) }
+    let before: Session = visit.session.clone()
+    if refused(visit, route) is .Some(res) { return res }
+    let res: http.Response = page_of(mut visit, route)?
+    finish_visit(visit, res, before)
+}
+
+/// "/buku/tag/" → "/tag/" behind a proxy with the prefix "/buku".
+priv fn page_path(path: str, prefix: str) -> str {
+    if prefix.is_empty() || !path.starts_with("$prefix/") { return path.clone() }
+    path[prefix.len()..path.len()].clone()
+}
+
+priv fn slashed_url(visit: Visit) -> str {
+    let url: str = "${link_to(visit, visit.path, [])}/"
+    if visit.query.is_empty() { url } else { "$url?${visit.query}" }
+}
+
+priv fn moved(status: u16, url: str) -> http.Response { http.Response.empty(status).with_header("Location", location_of(url)) }
+
+/// Stops writes in read-only mode, and forms without a valid token. The record forms check the token themselves,
+/// because they come back with what was typed.
+priv fn refused(visit: Visit, route: WebRoute) -> Option<http.Response> {
+    let shows_error: bool = route is .BookmarkCreate | .BookmarkUpdate | .TagUpdate
+    let writes: bool = shows_error || route is .BookmarkDelete | .BookmarkSwap | .BookmarkReorder | .TagDelete
+    if !writes { return .None }
+    if visit.config.readonly { return .Some(http.Response.text(403, "This server is read-only.")) }
+    if shows_error || csrf_matches(visit.session, field(visit, "csrf_token")) { return .None }
+    .Some(http.Response.text(400, EXPIRED_FORM.clone()))
+}
+
+priv fn page_of(mut visit: Visit, route: WebRoute) -> http.Response
+    needs { Store, Fetch, std.sys.Clock, std.sys.Random, std.tasks.Tasks }
+    fails { StoreError, std.os.Errno }
+{
+    match route {
+        .Home => home_page(mut visit),
+        .HomeSearch => search_redirect(visit),
+        .BookmarkList => bookmark_list(mut visit)?,
+        .BookmarkLastPage => bookmark_last_page(mut visit)?,
+        .BookmarkNew => open_new_form(mut visit)?,
+        .BookmarkCreate => submit_new_form(mut visit)?,
+        .BookmarkEdit => open_edit_form(mut visit)?,
+        .BookmarkUpdate => submit_edit_form(mut visit)?,
+        .BookmarkDetails => bookmark_details(mut visit)?,
+        .BookmarkDelete => submit_delete(mut visit)?,
+        .BookmarkSwap => submit_swap(visit)?,
+        .BookmarkReorder => submit_reorder(mut visit)?,
+        .TagList => tag_list(mut visit)?,
+        .TagLastPage => tag_last_page(mut visit)?,
+        .TagRefresh => refresh_tags(visit),
+        .TagEdit => open_tag_form(mut visit)?,
+        .TagUpdate => submit_tag_form(mut visit)?,
+        .TagDelete => submit_tag_delete(mut visit)?,
+        .Statistic | .StatisticRefresh => statistic_page(mut visit)?,
+        _ => http.Response.status(404),
+    }
+}
