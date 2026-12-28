@@ -1,0 +1,10 @@
+namespace bukuserver_blood
+
+/// Port of BukuDb.refreshdb() as the server calls it: re-reads the pages of these bookmarks (all of
+/// them when `ids` is empty) with up to `threads` at a time and stores new titles and descriptions.
+pub fn refresh_bookmarks(_ids: Vec<i64>, _threads: u64, _permit_ip: bool) -> bool
+    needs { Store, Fetch, std.tasks.Tasks }
+    fails { StoreError }
+{
+    false
+}

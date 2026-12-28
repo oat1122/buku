@@ -41,14 +41,6 @@ priv struct BookmarkRow {
     desc: str,
 }
 
-pub fn split_tags(raw: str) -> Vec<str> {
-    let tags: Vec<str> = []
-    for tag in raw.split(",") {
-        if tag.len() > 0 { tags.push(tag.clone()) }
-    }
-    tags
-}
-
 /// Reads the raw `{id}` path segment: percent-decoded, digits only.
 pub fn parse_id(segment: str) -> Option<i64> {
     let text: str = ""

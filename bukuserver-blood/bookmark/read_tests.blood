@@ -13,11 +13,6 @@ priv fn body_text(res: http.Response) -> str {
     }
 }
 
-test "split_tags drops the empty edges" {
-    assert split_tags(",alpha,beta,") == ["alpha", "beta"]
-    assert split_tags(",").len() == 0
-}
-
 test "parse_id accepts digits only" {
     assert parse_id("42") == .Some(42)
     assert parse_id("%31%32") == .Some(12)

@@ -1,0 +1,74 @@
+namespace bukuserver_blood
+
+/// One row of the `bookmarks` table. `tags` keeps the stored form: ",a,b," or ",".
+@derive(Eq, Show)
+pub struct Record {
+    id: i64,
+    url: str,
+    title: Option<str>,
+    tags: str,
+    desc: str,
+    flags: i64,
+}
+
+/// Arguments of BukuDb.searchdb() in buku.py. `order` holds field names with an optional "+" or "-".
+@derive(Eq, Show)
+pub struct SearchQuery {
+    keywords: Vec<str>,
+    all_keywords: bool = false,
+    deep: bool = false,
+    regex: bool = false,
+    markers: bool = false,
+    order: Vec<str> = [],
+}
+
+/// `Set`, `Append` and `Remove` take tag names; the store normalises them.
+@derive(Eq, Show)
+pub enum TagChange { Keep, Set(Vec<str>), Append(Vec<str>), Remove(Vec<str>) }
+
+/// Fields left at `.None` keep their value.
+@derive(Eq, Show)
+pub struct Change {
+    url: Option<str> = .None,
+    title: Option<str> = .None,
+    desc: Option<str> = .None,
+    tags: TagChange = .Keep,
+}
+
+@derive(Eq, Show)
+pub enum StoreError {
+    /// The URL is already bookmarked.
+    Duplicate,
+    /// A keyword is not usable as a regular expression.
+    BadPattern { pattern: str },
+    /// SQLite refused or failed; `detail` is for the log.
+    Database { detail: str },
+}
+
+/// The bookmark database. A write returns once it is committed, and later reads see it, as they see
+/// writes made by other programs. Deleting shifts every later id down, like `retain_order=True`.
+pub service Store {
+    fn all(order: Vec<str>) -> Vec<Record> fails { StoreError }
+    fn search(query: SearchQuery) -> Vec<Record> fails { StoreError }
+    fn by_id(id: i64) -> Option<Record> fails { StoreError }
+    fn id_of(url: str) -> Option<i64> fails { StoreError }
+    fn max_id() -> i64 fails { StoreError }
+    /// Every tag with the number of bookmarks that use it, sorted by name.
+    fn tag_counts() -> Vec<(str, u64)> fails { StoreError }
+
+    /// `tags` are names; the result is the new id.
+    fn insert(url: str, title: str, tags: Vec<str>, desc: str) -> i64 fails { StoreError }
+    /// `false` when there is no such id.
+    fn update(id: i64, change: Change) -> bool fails { StoreError }
+    /// Deletes these ids in one transaction and returns how many existed.
+    fn delete(ids: Vec<i64>) -> u64 fails { StoreError }
+    fn clear() fails { StoreError }
+    fn swap(first: i64, second: i64) -> bool fails { StoreError }
+    fn reorder(order: Vec<str>) fails { StoreError }
+    /// Replaces `old` with `new` in every bookmark; an empty `new` deletes it.
+    fn replace_tag(old: str, new: Vec<str>) -> bool fails { StoreError }
+
+    fn path() -> str
+    /// Opens (or creates) another database file and serves that one from now on.
+    fn switch(path: str) fails { StoreError }
+}

@@ -1,0 +1,30 @@
+namespace bukuserver_blood
+
+/// Lower-cased, trimmed, unique and sorted, like taglist() in buku.py.
+pub fn normal_tags(names: [str]) -> Vec<str> {
+    let tags: Vec<str> = []
+    for i in 0..names.len {
+        let name: str = names[i].lower().trim()
+        if !name.is_empty() && !tags.contains(name) { tags.push(name) }
+    }
+    tags.sort()
+    tags
+}
+
+/// The stored form: ",a,b,", or "," without tags. Names must already be normal.
+pub fn stored_tags(names: [str]) -> str {
+    let out: str = ","
+    for i in 0..names.len {
+        out.push(names[i])
+        out.push(",")
+    }
+    out
+}
+
+pub fn split_tags(raw: str) -> Vec<str> {
+    let tags: Vec<str> = []
+    for tag in raw.split(",") {
+        if tag.len() > 0 { tags.push(tag.clone()) }
+    }
+    tags
+}

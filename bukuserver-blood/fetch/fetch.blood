@@ -1,0 +1,26 @@
+namespace bukuserver_blood
+
+/// Result of buku.fetch_data(); `status` is `.None` when nothing was fetched.
+@derive(Eq, Show)
+pub struct Page {
+    url: str,
+    title: str = "",
+    desc: str = "",
+    keywords: str = "",
+    mime: bool = false,
+    bad: bool = false,
+    status: Option<i64> = .None,
+}
+
+@derive(Eq, Show)
+pub struct FetchOptions {
+    /// Accept addresses whose host is a bare IP.
+    permit_ip: bool = false,
+    /// Send HEAD only: the page is not read, so the title stays empty.
+    head_only: bool = false,
+}
+
+/// Reads a web page's title, description and keywords. Never fails: problems show in the `Page`.
+pub service Fetch {
+    fn page(url: str, options: FetchOptions) -> Page
+}

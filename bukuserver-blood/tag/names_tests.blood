@@ -1,0 +1,14 @@
+namespace bukuserver_blood
+
+test "split_tags drops the empty edges" {
+    assert split_tags(",alpha,beta,") == ["alpha", "beta"]
+    assert split_tags(",").len() == 0
+}
+
+test "tags are stored lower-cased, trimmed, unique and sorted" {
+    let names: Vec<str> = [" Beta", "alpha", "beta ", "", "  ", "ภาษา", "Ä"]
+    let tags = normal_tags(names)
+    assert tags == ["alpha", "beta", "ä", "ภาษา"]
+    assert stored_tags(tags) == ",alpha,beta,ä,ภาษา,"
+    assert stored_tags([]) == ","
+}
