@@ -1,0 +1,166 @@
+namespace bukuserver_blood
+
+pub const BOOKMARK_STYLE: str = "bukuserver/css/bookmark.css"
+
+pub fn bookmark_list(mut visit: Visit) -> http.Response needs { Store, std.sys.Random } fails { StoreError, std.os.Errno } {
+    let kinds: Vec<FilterKind> = bookmark_filters()
+    let state: ListState = read_list_state(mut visit, kinds)
+    let rows: Vec<Record> = bookmark_rows(mut visit, state.active, kinds)?
+    let (from, to) = page_range(state, rows.len())
+    let list = ListRows {
+        count: rows.len(),
+        is_empty_page: from == to,
+        return_url: list_url(visit, .Bookmarks, state, kinds),
+        csrf: csrf_token(mut visit.session)?,
+        can_swap: !visit.config.readonly && !visit.args.any({ pair => is_filter_name(pair.0) }),
+    }
+    let table: html.Html = html"""
+<table class="table table-striped table-bordered table-hover model-list">
+  <thead>
+    <tr><th>&nbsp;</th><th class="column-header col-entry">Entry</th></tr>
+  </thead>
+  ${html.each([i for i in from..to], { i => bookmark_row(visit, rows[i], list) })}
+  ${html.when(list.is_empty_page) { empty_list() }}
+</table>
+"""
+    let frame = ListFrame {
+        tab: .Bookmarks, state, kinds, count: rows.len(), table,
+        tabs: bookmark_tabs(visit, list),
+        after_table: modal_window(),
+        styles: [BOOKMARK_STYLE.clone()],
+        scripts: ["bukuserver/js/buku_filter.js", "bukuserver/js/order_filter.js"],
+    }
+    show_list(mut visit, frame)
+}
+
+pub fn bookmark_last_page(mut visit: Visit) -> http.Response needs { Store } fails { StoreError } {
+    let kinds: Vec<FilterKind> = bookmark_filters()
+    let state: ListState = read_list_state(mut visit, kinds)
+    let rows: Vec<Record> = bookmark_rows(mut visit, state.active, kinds)?
+    redirect_page(last_page_url(visit, state, rows.len()))
+}
+
+pub fn empty_list() -> html.Html {
+    html"<tr><td colspan=\"999\"><div class=\"text-center\">There are no items in the table.</div></td></tr>"
+}
+
+/// What the rows of one list page have in common.
+priv struct ListRows { count: u64, is_empty_page: bool, return_url: str, csrf: str, can_swap: bool }
+
+priv fn bookmark_tabs(visit: Visit, list: ListRows) -> html.Html {
+    let writable: bool = !visit.config.readonly
+    let create: str = link_to(visit, "/bookmark/new/", [("url", list.return_url.clone()), ("modal", "True")])
+    let picks: Vec<(str, str)> = [("modal", "True"), ("id", "random"), ("url", list.return_url.clone())]
+    for (name, value) in visit.args {
+        if is_filter_name(name) { picks.push((name.clone(), value.clone())) }
+    }
+    html"""
+${html.when(writable) { html"""
+<li class="nav-item">
+  <a class="nav-link" data-target="#fa_modal_window" title="Create New Record" href="$create" data-toggle="modal">Create</a>
+</li>
+""" }}
+${html.when(!list.is_empty_page) { html"""
+<li class="nav-item">
+  <a id="random" class="nav-link" data-target="#fa_modal_window" data-toggle="modal"
+     href="${link_to(visit, "/bookmark/details/", picks)}">Random</a>
+</li>
+""" }}
+${html.when(writable) { html"""
+<li id="reorderButton" class="nav-item d-none">
+  <form id="reorder" class="d-none" method="POST" action="${link_to(visit, "/bookmark/reorder", [])}">
+    <input type="hidden" name="csrf_token" value="${list.csrf}">
+    <input type="hidden" name="filters">
+  </form>
+  <a class="nav-link" href="#" title="Update indices to match this order">Reorder</a>
+</li>
+""" }}
+"""
+}
+
+priv fn bookmark_row(visit: Visit, row: Record, list: ListRows) -> html.Html {
+    let pairs: Vec<(str, str)> = [("id", "${row.id}"), ("url", list.return_url.clone()), ("modal", "True")]
+    let delete = DeleteForm {
+        action: link_to(visit, "/bookmark/delete/", []), id: "${row.id}", back: list.return_url.clone(), csrf: list.csrf.clone(),
+    }
+    html"""
+<tr>
+  <td class="list-buttons-column">
+    ${modal_icon(link_to(visit, "/bookmark/details/", pairs), "View Record", "fa-eye")}
+    ${html.when(!visit.config.readonly) { html"""
+    ${modal_icon(link_to(visit, "/bookmark/edit/", pairs), "Edit Record", "fa-pencil")}
+    ${delete_icon(delete)}
+    """ }}
+    ${html.when(list.can_swap) { swap_toolbar(visit, row.id, list) }}
+  </td>
+  <td class="col-entry">${entry_cell(visit, row)}</td>
+</tr>
+"""
+}
+
+priv fn modal_icon(url: str, title: str, icon: str) -> html.Html {
+    html"""
+<a class="icon" data-target="#fa_modal_window" title="$title" href="$url" data-toggle="modal"><span class="fa $icon"></span></a>
+"""
+}
+
+pub struct DeleteForm { action: str, id: str, back: str, csrf: str }
+
+pub fn delete_icon(form: DeleteForm) -> html.Html {
+    html"""
+<form class="icon" method="POST" action="${form.action}">
+  <input name="id" type="hidden" value="${form.id}">
+  <input name="url" type="hidden" value="${form.back}">
+  <input name="csrf_token" type="hidden" value="${form.csrf}">
+  <button onclick="return faHelpers.safeConfirm('Are you sure you want to delete this record?');" title="Delete Record">
+    <span class="fa fa-trash"></span>
+  </button>
+</form>
+"""
+}
+
+priv fn swap_toolbar(visit: Visit, id: i64, list: ListRows) -> html.Html {
+    html"""
+<div class="swap-toolbar" style="margin-left: 9px">
+  ${if id < 2 { html"<div class=\"d-inline-block\" style=\"width: 14px\"></div>" } else { swap_form(visit, id, list, .Up) }}
+  ${swap_form(visit, id, list, .Ask)}
+  ${html.when(id < list.count.to_i64()) { swap_form(visit, id, list, .Down) }}
+</div>
+"""
+}
+
+@derive(Copy)
+priv enum SwapWith { Up, Down, Ask }
+
+priv fn swap_form(visit: Visit, id: i64, list: ListRows, with: SwapWith) -> html.Html {
+    let button: html.Html = match with {
+        .Up => html"<button title=\"Move up\"><span class=\"fa fa-arrow-up\"></span></button>",
+        .Down => html"<button title=\"Move down\"><span class=\"fa fa-arrow-down\"></span></button>",
+        .Ask => html"""
+<button title="Swap with…" data-swap="$id" data-count="${list.count}"><span class="fa fa-exchange"></span></button>
+""",
+    }
+    let other: str = match with {
+        .Up => "${id.saturating_sub(1)}",
+        .Down => "${id.saturating_add(1)}",
+        .Ask => "",
+    }
+    html"""
+<form class="icon" method="POST" action="${link_to(visit, "/bookmark/swap", [])}">
+  <input type="hidden" name="csrf_token" value="${list.csrf}">
+  <input type="hidden" name="url" value="${list.return_url}">
+  <input type="hidden" name="id1" value="$id">
+  <input type="hidden" name="id2" value="$other">
+  $button
+</form>
+"""
+}
+
+/// bs4_modal.js loads the "modal" variants of the bookmark pages into it.
+priv fn modal_window() -> html.Html {
+    html"""
+<div class="modal fade" id="fa_modal_window" tabindex="-1" role="dialog" aria-labelledby="fa_modal_label">
+  <div class="modal-dialog modal-xl" role="document"><div class="modal-content"></div></div>
+</div>
+"""
+}

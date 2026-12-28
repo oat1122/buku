@@ -1,0 +1,44 @@
+namespace bukuserver_blood
+
+priv fn read_bookmark_filters(query: str) -> FilterRequest { read_filters(http.Form.parse(query), bookmark_filters()) }
+
+test "the filter menu matches the one of the Python server" {
+    let kinds = bookmark_filters()
+    assert kinds.len() == 45
+    let slugs: Vec<str> = [kind.slug.clone() for kind in kinds]
+    assert slugs.slice(0, 10) == [
+        "buku_search", "buku_search_regex", "buku_search_deep", "buku_search_match_all", "buku_search_match_all_deep",
+        "buku_search_markers", "buku_search_markers_regex", "buku_search_markers_deep", "buku_search_markers_match_all",
+        "buku_search_markers_match_all_deep",
+    ]
+    assert slugs[10] == "id_equals" && slugs[16] == "id_top_x" && slugs[18] == "url_netloc_match"
+    assert slugs[31] == "tags_contain" && slugs[37] == "order_by_index" && slugs[44] == "order_with_tag_last"
+    assert [kind.slug.clone() for kind in tag_filters()][14] == "usagecount_top_most_common"
+}
+
+test "filters are ordered by their position and unknown ones skipped" {
+    let read = read_bookmark_filters(
+        "fltA_id_equals=3&flt1_url_contains=a+b&flt0_nope=1&flt1_url_contains=again&page=2&flt=1&flt_title_equals=x",
+    )
+    assert read.active == [
+        ActiveFilter { index: 25, value: "x" }, ActiveFilter { index: 23, value: "a b" }, ActiveFilter { index: 10, value: "3" },
+    ]
+    assert read.invalid.len() == 0
+    let kinds = bookmark_filters()
+    assert filter_pairs(read.active, kinds) == [("flt0_title_equals", "x"), ("flt1_url_contains", "a b"), ("flt2_id_equals", "3")]
+}
+
+test "values that a filter cannot use are reported" {
+    let read = read_bookmark_filters(
+        "flt0_id_equals=x&flt1_id_in_list=1,,2&flt2_tags_number_equal=-1&flt3_tags_number_smaller_than=0&flt4_id_top_x=0",
+    )
+    assert read.invalid == ["x", "-1", "0"]
+    assert [filter.value.clone() for filter in read.active] == ["1,,2", "0"]
+    let tags = read_filters(http.Form.parse("flt0_usagecount_top_x=0&flt1_usagecount_equals=+2"), tag_filters())
+    assert tags.invalid == ["0"]
+    assert tags.active.len() == 1
+}
+
+test "positions stay sortable past nine" {
+    assert [filter_position(i) for i in [0u64, 9, 10, 35, 36, 61]] == ["0", "9", "A", "Z", "a", "z"]
+}

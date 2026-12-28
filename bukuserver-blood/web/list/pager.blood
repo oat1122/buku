@@ -1,0 +1,37 @@
+namespace bukuserver_blood
+
+priv const PAGES_AROUND: u64 = 3
+
+/// Up to seven page numbers around the current one, with previous, next, first and last links.
+/// last_page.js turns the "»" link into "last-page".
+pub fn pager(page: u64, pages: u64, url_of: u64 -> str) -> html.Html {
+    if pages < 2 { return html.Html.empty() }
+    let (from, to) = shown_pages(page, pages)
+    let last: u64 = pages - 1
+    html"""
+<ul class="pagination">
+  ${pager_item("«", if from > 0 { .Some(url_of(0)) } else { .None })}
+  ${pager_item("<", if page > 0 { .Some(url_of(page - 1)) } else { .None })}
+  ${html.each([p for p in from..to], { p => if p == page { current_page(p + 1) } else { pager_item("${p + 1}", .Some(url_of(p))) } })}
+  ${pager_item(">", if page < last { .Some(url_of(page + 1)) } else { .None })}
+  ${pager_item("»", if to < pages { .Some(url_of(last)) } else { .None })}
+</ul>
+"""
+}
+
+pub fn shown_pages(page: u64, pages: u64) -> (u64, u64) {
+    let from: u64 = page.saturating_sub(PAGES_AROUND)
+    let to: u64 = std.num.min(from + 2 * PAGES_AROUND + 1, pages)
+    (std.num.min(from, to.saturating_sub(2 * PAGES_AROUND + 1)), to)
+}
+
+priv fn pager_item(label: str, url: Option<str>) -> html.Html {
+    match url {
+        .Some(target) => html"<li class=\"page-item\"><a class=\"page-link\" href=\"$target\">$label</a></li>",
+        .None => html"<li class=\"page-item disabled\"><a class=\"page-link\" href=\"${dead_link()}\">$label</a></li>",
+    }
+}
+
+priv fn current_page(number: u64) -> html.Html {
+    html"<li class=\"page-item active\"><a class=\"page-link\" href=\"${dead_link()}\">$number</a></li>"
+}

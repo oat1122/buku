@@ -1,0 +1,103 @@
+namespace bukuserver_blood
+
+/// The parts of a list page around its table.
+pub struct ListFrame {
+    tab: NavTab,
+    state: ListState,
+    kinds: Vec<FilterKind>,
+    /// All rows that pass the filters, not only the shown ones.
+    count: u64,
+    /// Tabs between "List" and "Add Filter".
+    tabs: html.Html,
+    table: html.Html,
+    after_table: html.Html = html.Html.empty(),
+    styles: Vec<str> = [],
+    scripts: Vec<str> = [],
+}
+
+pub fn list_url(visit: Visit, tab: NavTab, state: ListState, kinds: [FilterKind]) -> str {
+    link_to(visit, tab_path(tab), list_pairs(state, kinds))
+}
+
+pub fn show_list(mut visit: Visit, frame: ListFrame) -> http.Response {
+    let pages: u64 = page_count(frame.count, frame.state.page_size)
+    let page: i64 = if frame.state.page < 0 { std.num.max(frame.state.page.saturating_add(pages.to_i64()), 0) } else { frame.state.page }
+    let body: html.Html = html"""
+<ul class="nav nav-tabs">
+  <li class="nav-item">
+    <a href="javascript:void(0)" class="nav-link active">${if frame.count == 0 { "List" } else { "List (${frame.count})" }}</a>
+  </li>
+  ${frame.tabs}
+  ${filter_menu(frame.kinds)}
+  ${page_size_menu(visit, frame)}
+</ul>
+${filter_form(visit, frame)}
+<div class="clearfix"></div>
+<div class="table-responsive">${frame.table}</div>
+${pager(page.to_u64(), pages, { p => list_url(visit, frame.tab, frame.state.with_page(p), frame.kinds) })}
+${frame.after_table}
+${filter_data(frame.state.active, frame.kinds)}
+"""
+    let styles: Vec<str> = frame.styles.clone()
+    styles.push("bukuserver/css/list.css")
+    styles.append_cloned(SELECT2_STYLES.to_vec())
+    let scripts: Vec<str> = [
+        "bukuserver/js/last_page.js", "bukuserver/js/filters_fix.js", "admin/admin/js/form.js?v=1.0.1",
+        "admin/admin/js/bs4_modal.js?v=1.0.0", "admin/admin/js/bs4_filters.js?v=1.0.0", "pages/list.js",
+    ]
+    scripts.append_cloned(frame.scripts)
+    show_page(mut visit, WebPage { tab: frame.tab, body, styles, scripts })
+}
+
+pub fn ListState.with_page(state: ListState, page: u64) -> ListState {
+    let other: ListState = state.clone()
+    other.page = page.to_i64()
+    other
+}
+
+priv fn page_size_menu(visit: Visit, frame: ListFrame) -> html.Html {
+    let sizes: Vec<u64> = [visit.config.per_page, 20, 50, 100]
+    sizes.sort()
+    sizes.dedup()
+    html"""
+<li class="nav-item dropdown">
+  <a class="nav-link dropdown-toggle" data-toggle="dropdown" href="javascript:void(0)">${frame.state.page_size} items</a>
+  <div class="dropdown-menu" id="page-sizes">
+    ${html.each(sizes, { size => page_size_link(visit, frame, size) })}
+  </div>
+</li>
+"""
+}
+
+priv fn page_size_link(visit: Visit, frame: ListFrame, size: u64) -> html.Html {
+    let state: ListState = frame.state.clone()
+    state.page_size = size
+    let classes: str = if size == frame.state.page_size { "dropdown-item active" } else { "dropdown-item" }
+    let label: str = if size == 1 { "1 item" } else { "$size items" }
+    html"<a class=\"$classes\" href=\"${list_url(visit, frame.tab, state, frame.kinds)}\">$label</a>"
+}
+
+priv fn filter_form(visit: Visit, frame: ListFrame) -> html.Html {
+    let state: ListState = frame.state.clone()
+    let hidden: Vec<(str, str)> = state.extra.clone()
+    if state.sort is .Some(column) { hidden.push(("sort", "$column")) }
+    if state.desc { hidden.push(("desc", "1")) }
+    if !state.search.is_empty() { hidden.push(("search", state.search.clone())) }
+    if state.page_size != visit.config.per_page { hidden.push(("page_size", "${state.page_size}")) }
+    let own: str = list_url(visit, frame.tab, state, frame.kinds)
+    let filtered: bool = !state.active.is_empty()
+    state.page = 0
+    state.search = ""
+    state.active = []
+    let unfiltered: str = list_url(visit, frame.tab, state, frame.kinds)
+    html"""
+<form id="filter_form" method="GET" action="$own">
+  ${html.each(hidden, { pair => html"<input type=\"hidden\" name=\"${pair.0}\" value=\"${pair.1}\">" })}
+  <div class="pull-right">
+    <button type="submit" class="btn btn-primary d-none">Apply</button>
+    ${html.when(filtered) { html"<a href=\"$unfiltered\" class=\"btn btn-secondary\">Reset Filters</a>" }}
+  </div>
+  <table class="filters"></table>
+</form>
+"""
+}

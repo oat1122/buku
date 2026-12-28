@@ -15,10 +15,10 @@ FIRST_PORT = int(os.getenv('BENCH_PORT', '5001'))
 RUN = WORK / f'run-{FIRST_PORT}'
 _GUNICORN = pathlib.Path(os.getenv('BENCH_VENV', str(BENCH / '.venv'))) / 'bin/gunicorn'
 
-# Server commands; {db} and {port} are filled in.
+# Server commands; {port} is filled in. Both find the database in BUKUSERVER_DB_FILE.
 PYTHON = (f"{shlex.quote(str(_GUNICORN))} -w 1 -k gthread --threads {os.getenv('GUNICORN_THREADS', '1')} "
           "-b 127.0.0.1:{port} 'bukuserver.server:create_app()'")
-BLOOD = shlex.quote(str(WORK / 'bukuserver_blood')) + ' {db} {port}'
+BLOOD = f"{shlex.quote(str(WORK / 'bukuserver_blood'))} {{port}} {shlex.quote(str(BENCH.parent))}"
 
 
 class Server:
@@ -46,7 +46,7 @@ class Server:
 
     def restart(self):
         """Starts on the database as it is."""
-        words = [word.format(db=self.db, port=self.port) for word in shlex.split(self.command)]
+        words = [word.format(port=self.port) for word in shlex.split(self.command)]
         env = {**{key: value for key, value in os.environ.items() if not key.startswith('BUKUSERVER_')},
                'BUKUSERVER_DB_FILE': str(self.db), **self.env}
         began = time.perf_counter()

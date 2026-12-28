@@ -1,0 +1,97 @@
+namespace bukuserver_blood
+
+pub fn home_page(mut visit: Visit) -> http.Response {
+    let body: html.Html = html"""
+<main class="container text-center p-4">
+  <h1>BUKU</h1>
+  <p class="lead">Bookmark manager like a text-based mini-web</p>
+  <p>
+    <a class="btn btn-lg btn-success" href="${link_to(visit, "/bookmark/", [])}" role="button">Bookmarks</a>
+    <a class="btn btn-lg btn-success" href="${link_to(visit, "/tag/", [])}" role="button">Tags</a>
+    <a class="btn btn-lg btn-success" href="${link_to(visit, "/statistic/", [])}" role="button">Statistic</a>
+  </p>
+  <div class="col-md-4 offset-md-4">
+    <form action="${link_to(visit, "/", [])}" method="POST">
+      <div class="form-group">
+        <label for="keyword">Keyword</label>
+        <input class="form-control d-inline" id="keyword" name="keyword" style="width: auto" type="text" value="">
+      </div>
+      <div class="text-left">${html.each(SEARCH_OPTIONS, { option => search_option(option) })}</div>
+      <button type="submit" class="btn btn-secondary">Search</button>
+    </form>
+  </div>
+  <div class="col-md-4 offset-md-4">
+    <p class="pt-4"> Bookmarklet:
+      <a title="Drag this link to your bookmarks toolbar" href="${bookmarklet(visit)}"><b>✚ Add to Buku</b></a><br>
+      <em style="font-size: smaller">Note: if you select text on the page before activating the bookmarklet,
+        it'll be used as description instead of page metadata.</em>
+    </p>
+  </div>
+  ${keyboard_help()}
+</main>
+"""
+    show_page(mut visit, WebPage { tab: .Home, body, scripts: ["pages/home.js"] })
+}
+
+priv struct SearchOption { name: str, label: str, checked: bool, help: str }
+
+priv const MARKERS_HELP: str = """
+The search string will be split into multiple keywords, each will be applied to a field based on prefix:
+ - keywords starting with '.', '>' or ':' will be searched for in title, description and URL respectively
+ - '#' will be searched for in tags (comma-separated, partial matches; not affected by Deep Search)
+ - '#,' is the same but will match FULL tags only
+ - '*' will be searched for in all fields (this prefix can be omitted in the 1st keyword)
+Keywords need to be separated by placing spaces before the prefix.
+"""
+
+priv const SEARCH_OPTIONS: [SearchOption; 4] = [
+    SearchOption {
+        name: "all_keywords", label: "Match all keywords", checked: true,
+        help: "Exclude partial matches (with multiple keywords)",
+    },
+    SearchOption {
+        name: "markers", label: "With markers", checked: true,
+        help: MARKERS_HELP,
+    },
+    SearchOption {
+        name: "deep", label: "Deep search", checked: false,
+        help: "When unset, only FULL words will be matched.",
+    },
+    SearchOption {
+        name: "regex", label: "Regex", checked: false,
+        help: "The keyword(s) are regular expressions (overrides other options).",
+    },
+]
+
+priv fn search_option(option: SearchOption) -> html.Html {
+    html"""
+<div class="form-check" title="${option.help}" data-toggle="tooltip" data-placement="bottom">
+  <input ${html.flag("checked", option.checked)} id="${option.name}" name="${option.name}" type="checkbox" value="y">
+  <label for="${option.name}">${option.label}</label>
+</div>
+"""
+}
+
+priv fn keyboard_help() -> html.Html {
+    html"""
+<details class="col-md-6 offset-md-3">
+  <summary style="display: list-item;  cursor: pointer"> <em><strong>Location Bar (keyboard-only) shortcut</strong></em> </summary>
+  <dl>
+    <dt>in Firefox:</dt>
+    <dd>Open the bookmarks editor and set <code>@buku</code> in the Keyword field of the bookmarklet.</dd>
+    <dt>in Chrome:</dt>
+    <dd>
+      In <em>Settings &gt; Search engine &gt; Manage… &gt; Site Search</em>, add a new row by placing <code>✚ Add to Buku</code>,
+      <code>@buku</code>, and the copied bookmarklet URL in respective fields).
+    </dd>
+    <dt>usage:</dt>
+    <dd>
+      By hitting <code>Ctrl+L</code> (thus switching to Location Bar), then typing <code>@buku</code> and hitting <code>Enter</code>,
+      you'll be able to open the bookmarklet dialog via keyboard only.
+      <br><em style="font-size: smaller">Note: in Firefox this changes displayed URL, but you can reset it by switching back
+      to Location Bar and hitting <code>Esc</code> twice.</em>
+    </dd>
+  </dl>
+</details>
+"""
+}

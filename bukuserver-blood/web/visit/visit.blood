@@ -1,0 +1,103 @@
+namespace bukuserver_blood
+
+/// One request to a page, after the parts that every page needs have been read.
+pub struct Visit {
+    config: Config,
+    /// Without the reverse proxy prefix.
+    path: str,
+    query: str,
+    args: Vec<(str, str)>,
+    form: Vec<(str, str)>,
+    /// Where external links point: BUKUSERVER_SERVER_NAME or the Host header.
+    host: str,
+    https: bool,
+    referer: str,
+    session: Session,
+    db_file: str,
+}
+
+pub fn read_visit(req: http.Request, path: str) -> Visit needs { Store, Settings } {
+    let config: Config = Settings.config()
+    let query: str = std.bytes.to_str(req.query()) ?? ""
+    let body: str = if req.method() == .Post && !is_json(req) { std.bytes.to_str(req.body_bytes()) ?? "" } else { "" }
+    let proxied: bool = !config.reverse_proxy_path.is_empty()
+    let named: bool = !config.server_name.is_empty()
+    Visit {
+        path: path.clone(),
+        args: http.Form.parse(query),
+        form: http.Form.parse(body),
+        query,
+        host: if named { config.server_name.clone() } else { req.header("Host") ?? "" },
+        https: proxied && req.header("X-Forwarded-Proto") == .Some("https"),
+        referer: req.header("Referer") ?? "",
+        session: read_session(config.secret_key, req.header("Cookie") ?? ""),
+        db_file: Store.path(),
+        config,
+    }
+}
+
+priv fn is_json(req: http.Request) -> bool {
+    (req.header("Content-Type") ?? "").lower().starts_with("application/json")
+}
+
+/// A URL parameter, or "" when it is absent.
+pub fn arg(visit: Visit, name: str) -> str { http.Form.get_cloned(visit.args, name) ?? "" }
+
+/// A form field, or "" when it is absent.
+pub fn field(visit: Visit, name: str) -> str { http.Form.get_cloned(visit.form, name) ?? "" }
+
+/// The value of `popup=` when the page runs in the window of the bookmarklet.
+pub fn popup_of(visit: Visit) -> str {
+    let given: str = arg(visit, "popup")
+    if given.is_empty() { field(visit, "popup") } else { given }
+}
+
+/// A link within the server: adds the reverse proxy prefix and the query.
+pub fn link_to(visit: Visit, path: str, pairs: [(str, str)]) -> str {
+    with_query("${visit.config.reverse_proxy_path}$path", pairs)
+}
+
+/// The page to go back to after a form: `url=` when it stays on this server, else `fallback`.
+pub fn return_url(visit: Visit, fallback: str) -> str {
+    let target: str = arg(visit, "url")
+    if target.is_empty() { target = field(visit, "url") }
+    if target.is_empty() || !is_safe_target(target, visit.host) { return link_to(visit, fallback, []) }
+    target
+}
+
+/// This page's own address, for coming back to it.
+pub fn own_url(visit: Visit) -> str {
+    let url: str = link_to(visit, visit.path, [])
+    if visit.query.is_empty() { url } else { "$url?${visit.query}" }
+}
+
+pub fn redirect_page(url: str) -> http.Response {
+    http.Response.empty(302).with_header("Location", location_of(url))
+}
+
+/// Adds what every page answer needs: the changed session, and `popup=` on redirects.
+pub fn finish_visit(visit: Visit, move res: http.Response, before: Session) -> http.Response {
+    let done: http.Response = res
+    if done.header("Location") is .Some(url) && !popup_of(visit).is_empty() {
+        done = done.with_header("Location", with_popup(url))
+    }
+    if visit.session == before { return done }
+    match session_cookie(visit.config.secret_key, visit.session, http.CookieOptions { secure: visit.https }) {
+        .Some(cookie) => done.with_added_header("Set-Cookie", cookie),
+        .None => done,
+    }
+}
+
+priv fn with_popup(url: str) -> str {
+    let (address, fragment) = cut_fragment(url)
+    let query_at: u64 = address.find("?") ?? address.len()
+    let query: str = address[std.num.min(query_at + 1, address.len())..address.len()].clone()
+    if !(http.Form.get_cloned(http.Form.parse(query), "popup") ?? "").is_empty() { return url.clone() }
+    let mark: str = if query_at == address.len() { "?" } else if query.is_empty() { "" } else { "&" }
+    "$address${mark}popup=True$fragment"
+}
+
+priv fn cut_fragment(url: str) -> (str, str) {
+    let at: u64 = url.find("#") ?? url.len()
+    (url[0..at].clone(), url[at..url.len()].clone())
+}

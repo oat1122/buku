@@ -107,7 +107,7 @@ priv fn read_route(req: http.Request) -> http.Response
 }
 
 priv fn write_route(req: http.Request) -> http.Response
-    needs { Store, Replies, Fetch, Settings, std.tasks.Tasks, std.sys.Fs }
+    needs { Store, Replies, Fetch, Settings, std.tasks.Tasks, std.sys.Fs, std.sys.Stdio }
     fails { StoreError, Refusal }
 {
     match route_of(req) {

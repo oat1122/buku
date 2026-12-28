@@ -1,0 +1,55 @@
+namespace bukuserver_blood
+
+/// The bookmarks that the filters select, in the order they ask for. An unusable search shows a message and no rows.
+pub fn bookmark_rows(mut visit: Visit, active: [ActiveFilter], kinds: [FilterKind]) -> Vec<Record>
+    needs { Store }
+    fails { StoreError }
+{
+    let order: Vec<str> = bookmark_order(active, kinds)
+    let searches: Vec<ActiveFilter> = []
+    for i in 0..active.len {
+        if kinds[active[i].index].rule is .Search { .. } { searches.push(active[i].clone()) }
+    }
+    if searches.any({ search => search.index != searches[0].index }) {
+        add_flash(mut visit.session, .Error, "Invalid search mode combination")
+        return []
+    }
+    let rows: Vec<Record> = if searches.is_empty() {
+        Store.all(order)?
+    } else {
+        let keywords: Vec<str> = [search.value.clone() for search in searches]
+        Store.search(search_query(kinds[searches[0].index].rule, keywords, order)) catch {
+            StoreError.BadPattern { pattern } => {
+                add_flash(mut visit.session, .Error, "Invalid regular expression: $pattern")
+                return []
+            }
+            err => fail err,
+        }
+    }
+    filter_bookmarks(mut rows, active, kinds)
+    rows
+}
+
+priv fn search_query(rule: FilterRule, keywords: Vec<str>, order: Vec<str>) -> SearchQuery {
+    match rule {
+        .Search { markers, all_keywords, deep, regex } =>
+            SearchQuery { keywords: keywords.clone(), all_keywords, deep, regex, markers, order: order.clone() },
+        _ => SearchQuery { keywords: keywords.clone(), order: order.clone() },
+    }
+}
+
+/// What Store.all() sorts by: "-title" for "order by title: reversed", "#news" for "order with tag last: news".
+pub fn bookmark_order(active: [ActiveFilter], kinds: [FilterKind]) -> Vec<str> {
+    let order: Vec<str> = []
+    for i in 0..active.len {
+        if active[i].index >= kinds.len { continue }
+        let kind: FilterKind = kinds[active[i].index].clone()
+        let value: str = active[i].value.clone()
+        match kind.rule {
+            .OrderBy => order.push("${if value == "desc" { "-" } else { "+" }}${kind.operation.replace("by ", "")}"),
+            .OrderWithTag { first } => order.push("${if first { "-" } else { "" }}#$value"),
+            _ => {}
+        }
+    }
+    order
+}

@@ -1,0 +1,229 @@
+namespace bukuserver_blood
+
+/// The pages with fixed host services, so the CSRF token of a known session can be sent without reading a page first.
+priv layer TestPages = {
+    FakeFetch, std.tasks.PoolTasks, std.sys.Clock.Fixed, std.sys.Fs.Empty, std.sys.Random.Fixed, std.sys.Stdio.Null, WebOnly,
+}
+
+priv fn show(target: str) -> str needs { http.App } { body_of(http.call(.Get, target)) }
+
+priv fn session_header(session: Session) -> str {
+    let cookie: str = session_cookie("test-only", session, http.CookieOptions { secure: false }) ?? ""
+    "Cookie: ${cookie[0..cookie.find(";") ?? 0]}\r\n"
+}
+
+/// Posts a form of a browser that has opened a page before.
+priv fn send_form(target: str, fields: [(str, str)]) -> http.Response needs { http.App } {
+    let pairs: Vec<(str, str)> = [("csrf_token", "tok")]
+    pairs.append_cloned([(name.clone(), value.clone()) for (name, value) in fields])
+    let body: str = with_query("", pairs)
+    let headers: str = "${session_header(Session { csrf: "tok" })}Content-Type: application/x-www-form-urlencoded\r\n"
+    http.call(.Post, target, headers, body[1..body.len()])
+}
+
+priv fn location(res: http.Response) -> str { res.header("Location") ?? "" }
+
+/// The session that the answer sets.
+priv fn session_after(res: http.Response) -> Session { read_session("test-only", res.header("Set-Cookie") ?? "") }
+
+priv fn flash_after(res: http.Response) -> str {
+    let flashes: Vec<Flash> = session_after(res).flashes
+    std.text.join([flash.text.clone() for flash in flashes], "|")
+}
+
+test "every page answers" {
+    provide { FixedSettings(Config { secret_key: "test-only" }), FakeStore(sample_store()), TestPages } {
+        let targets: [str] = [
+            "/", "/bookmark/", "/bookmark/new/", "/bookmark/edit/?id=1", "/bookmark/details/?id=1", "/tag/", "/tag/edit/?id=todo",
+            "/statistic/",
+        ]
+        for target in targets {
+            assert http.call(.Get, target).status == 200
+        }
+    }
+}
+
+test "addresses without the final slash move, and the icon too" {
+    provide { FixedSettings(Config { secret_key: "test-only", reverse_proxy_path: "/buku" }), FakeStore(sample_store()), TestPages } {
+        let res = http.call(.Get, "/bookmark?page=2")
+        assert res.status == 308 && location(res) == "/buku/bookmark/?page=2"
+        assert location(http.call(.Get, "/buku/tag/edit")) == "/buku/tag/edit/"
+        assert location(http.call(.Get, "/favicon.ico")) == "/buku/static/bukuserver/favicon.svg"
+    }
+}
+
+test "the list escapes what the database holds" {
+    provide { FixedSettings(Config { secret_key: "test-only" }), FakeStore(sample_store()), TestPages } {
+        let page = show("/bookmark/")
+        assert page.contains("First &lt;b&gt;</a>") && !page.contains("<b>")
+        assert page.contains("List (3)")
+        assert page.contains("&lt;EMPTY TITLE&gt;")
+        assert page.contains("href=\"/bookmark/?flt0_tags_contain=news\"")
+        assert page.contains("href=\"/bookmark/?flt0_url_netloc_match=a.test\"")
+        assert page.contains("href=\"javascript:alert(&#39;x&#39;)\"")
+    }
+}
+
+test "filters choose the rows and an unusable one is reported" {
+    provide { FixedSettings(Config { secret_key: "test-only" }), FakeStore(sample_store()), TestPages } {
+        let page = show("/bookmark/?flt0_tags_contain=todo&flt1_id_greater_than=1")
+        assert page.contains("List (1)") && page.contains("https://b.test/two") && !page.contains("https://a.test/one")
+        assert page.contains("Reset Filters") && !page.contains("swap-toolbar")
+        assert show("/bookmark/?flt0_id_equals=%3Cx").contains("Invalid Filter Value: &lt;x")
+        assert show("/bookmark/?flt0_buku_search_regex=(").contains("Invalid regular expression: (")
+        assert show("/bookmark/?flt0_buku_search=one&flt1_buku_search_deep=two").contains("Invalid search mode combination")
+        assert show("/bookmark/?flt0_buku_search=one").contains("List (1)")
+        assert show("/bookmark/?page=7").contains("There are no items in the table.")
+    }
+}
+
+test "last-page keeps the parameters" {
+    provide { FixedSettings(Config { secret_key: "test-only", per_page: 2 }), FakeStore(sample_store()), TestPages } {
+        assert location(http.call(.Get, "/bookmark/last-page?flt0_url_contains=t")) == "/bookmark/?flt0_url_contains=t&page=1"
+        assert location(http.call(.Get, "/bookmark/last-page?page_size=3&page=9")) == "/bookmark/?page_size=3&page=0"
+        assert location(http.call(.Get, "/tag/last-page")) == "/tag/?page=1"
+    }
+}
+
+test "the search form leads to filters" {
+    provide { FixedSettings(Config { secret_key: "test-only" }), FakeStore(sample_store()), TestPages } {
+        let marked = send_form("/", [("keyword", ">abc :def"), ("markers", "y"), ("all_keywords", "y")])
+        assert location(marked) == "/bookmark/?flt0_buku_search_markers_match_all=%3Eabc&flt1_buku_search_markers_match_all=:def"
+        let regex = send_form("/", [("keyword", "a b"), ("regex", "y"), ("deep", "y")])
+        assert location(regex) == "/bookmark/?flt_buku_search_regex=a+b"
+    }
+}
+
+test "a new bookmark is stored, reported and linked" {
+    provide { FixedSettings(Config { secret_key: "test-only" }), FakeStore(sample_store()), TestPages } {
+        let res = send_form("/bookmark/new/?url=/tag/", [
+            ("link", "https://c.test/"), ("title", ""), ("tags", "B, a"), ("description", "d"), ("fetch", "on"),
+        ])
+        assert res.status == 302 && location(res) == "/tag/"
+        assert flash_after(res) == RECORD_CREATED && session_after(res).saved == 4
+        let row = Store.by_id(4)? ?? Record { id: 0, url: "", title: .None, tags: "", desc: "", flags: 0 }
+        assert row.url == "https://c.test/" && row.title == .Some("Fetched") && row.tags == ",a,b,found," && row.desc == "d"
+        let next = body_of(http.call(.Get, "/bookmark/", session_header(session_after(res))))
+        assert next.contains("<a href=\"/bookmark/details/?id=4&amp;url=/bookmark/\">Record was successfully created.</a>")
+    }
+}
+
+test "the other submit buttons lead on" {
+    provide { FixedSettings(Config { secret_key: "test-only" }), FakeStore(sample_store()), TestPages } {
+        let more = send_form("/bookmark/new/", [("link", "https://c.test/"), ("_add_another", "x")])
+        assert location(more) == "/bookmark/new/?url=/bookmark/"
+        let same = send_form("/bookmark/edit/?id=1", [("link", "https://a.test/one"), ("_continue_editing", "x")])
+        assert location(same) == "/bookmark/edit/?id=1&url=/bookmark/"
+        let elsewhere = send_form("/bookmark/edit/?id=1&url=https://evil.test/", [("link", "https://a.test/one")])
+        assert location(elsewhere) == "/bookmark/"
+    }
+}
+
+test "a rejected form keeps what was typed" {
+    provide { FixedSettings(Config { secret_key: "test-only" }), FakeStore(sample_store()), TestPages } {
+        let twice = body_of(send_form("/bookmark/new/", [("link", "https://a.test/one"), ("title", "Typed")]))
+        assert twice.contains("Failed to create record. Duplicate URL") && twice.contains("value=\"Typed\"")
+        let taken = body_of(send_form("/bookmark/edit/?id=2", [("link", "https://a.test/one")]))
+        assert taken.contains("Failed to update record. Duplicate URL")
+        let empty = body_of(send_form("/bookmark/new/", [("link", " ")]))
+        assert empty.contains("This field is required.") && empty.contains("is-invalid")
+    }
+}
+
+test "an edit replaces every field" {
+    provide { FixedSettings(Config { secret_key: "test-only" }), FakeStore(sample_store()), TestPages } {
+        let res = send_form("/bookmark/edit/?id=1", [("link", "https://a.test/1"), ("title", "T"), ("tags", "x"), ("description", "")])
+        assert flash_after(res) == RECORD_SAVED
+        assert Store.by_id(1)? == .Some(Record { id: 1, url: "https://a.test/1", title: .Some("T"), tags: ",x,", desc: "", flags: 0 })
+        let missing = send_form("/bookmark/edit/?id=9", [("link", "https://a.test/1")])
+        assert missing.status == 302 && flash_after(missing) == "Record does not exist."
+    }
+}
+
+test "delete, swap and reorder change the store" {
+    provide { FixedSettings(Config { secret_key: "test-only" }), FakeStore(sample_store()), TestPages } {
+        assert location(send_form("/bookmark/swap", [("id1", "1"), ("id2", "2"), ("url", "/bookmark/?page=0")])) == "/bookmark/?page=0"
+        assert (Store.by_id(1)?.map({ move row => row.url }) ?? "") == "https://b.test/two"
+        assert flash_after(send_form("/bookmark/reorder", [("filters", "[[40,\"order\",\"desc\"]]")])) == "Reordered bookmarks in DB"
+        assert (Store.by_id(1)?.map({ move row => row.url }) ?? "") == "javascript:alert('x')"
+        assert send_form("/bookmark/reorder", [("filters", "{")]).status == 400
+        assert flash_after(send_form("/bookmark/delete/", [("id", "1")])) == "Record was successfully deleted."
+        assert flash_after(send_form("/bookmark/delete/", [("id", "7")])) == "Record does not exist."
+        assert Store.all([])?.len() == 2
+    }
+}
+
+test "tags can be renamed, split and deleted" {
+    provide { FixedSettings(Config { secret_key: "test-only" }), FakeStore(sample_store()), TestPages } {
+        assert flash_after(send_form("/tag/edit/?id=todo", [("name", "Later, soon")])) == RECORD_SAVED
+        assert Store.tag_counts()? == [("later", 2), ("news", 1), ("soon", 2)]
+        assert body_of(send_form("/tag/edit/?id=news", [("name", ",")])).contains("Tag name cannot be blank.")
+        assert body_of(send_form("/tag/edit/?id=news", [("name", "news")])).contains("Original and replacement tags are the same.")
+        assert flash_after(send_form("/tag/delete/", [("id", "later")])) == "Record was successfully deleted."
+        assert Store.tag_counts()? == [("news", 1), ("soon", 2)]
+        let page = show("/tag/?sort=1&desc=1")
+        assert page.contains("&lt;UNTAGGED&gt;") && page.contains("fa-chevron-down")
+    }
+}
+
+priv const WRITES: [str; 7] = [
+    "/bookmark/new/", "/bookmark/edit/?id=1", "/bookmark/delete/", "/bookmark/swap", "/bookmark/reorder",
+    "/tag/edit/?id=todo", "/tag/delete/",
+]
+
+test "a form without the token of the session changes nothing" {
+    provide { FixedSettings(Config { secret_key: "test-only" }), FakeStore(sample_store()), TestPages } {
+        let sent = "csrf_token=other&id=1&id1=1&id2=2&link=https://c.test/&name=x&filters=[]"
+        for target in WRITES {
+            assert http.call(.Post, target, "", sent).status == 400
+            assert http.call(.Post, target, session_header(Session { csrf: "tok" }), sent).status == 400
+        }
+        assert Store.all([])? == sample_store()
+    }
+}
+
+test "a read-only server refuses writes and hides their buttons" {
+    provide { FixedSettings(Config { secret_key: "test-only", readonly: true }), FakeStore(sample_store()), TestPages } {
+        for target in WRITES {
+            assert send_form(target, [("id", "1"), ("id1", "1"), ("id2", "2"), ("link", "https://c.test/")]).status == 403
+        }
+        assert Store.all([])? == sample_store()
+        let list = show("/bookmark/")
+        assert !list.contains("fa-pencil") && !list.contains("fa-trash") && !list.contains("swap-toolbar") && !list.contains(">Create<")
+        assert location(http.call(.Get, "/bookmark/edit/?id=1&url=/tag/")) == "/tag/"
+        let details = show("/bookmark/details/?id=1")
+        assert details.contains(">List<") && details.contains(">Details<") && !details.contains(">Edit<")
+    }
+}
+
+test "the popup window survives a redirect" {
+    provide { FixedSettings(Config { secret_key: "test-only" }), FakeStore(sample_store()), TestPages } {
+        let res = send_form("/bookmark/new/?popup=True", [("link", "https://c.test/"), ("_continue_editing", "x")])
+        assert location(res) == "/bookmark/edit/?id=4&url=/bookmark/&popup=True"
+        assert location(send_form("/bookmark/delete/", [("id", "4"), ("popup", "True")])) == "/bookmark/?popup=True"
+        assert show("/bookmark/new/?popup=True").contains("pages/popup.js") && show("/bookmark/").contains("pages/close_popup.js")
+    }
+}
+
+test "links carry the proxy prefix, and Secure needs its https" {
+    let config = Config { secret_key: "test-only", reverse_proxy_path: "/buku", theme: "slate" }
+    provide { FixedSettings(config), FakeStore(sample_store()), TestPages } {
+        for target in ["/bookmark/", "/buku/bookmark/"] {
+            let page = show(target)
+            assert page.contains("href=\"/buku/tag/\"") && page.contains("action=\"/buku/bookmark/delete/\"")
+            assert page.contains("/buku/static/admin/bootstrap/bootstrap4/swatch/slate/bootstrap.min.css?v=")
+        }
+        let plain = http.call(.Get, "/buku/bookmark/").header("Set-Cookie") ?? ""
+        assert plain.contains("HttpOnly") && plain.contains("SameSite=Lax") && !plain.contains("Secure")
+        let https = http.call(.Get, "/buku/bookmark/", "X-Forwarded-Proto: https\r\n").header("Set-Cookie") ?? ""
+        assert https.contains("Secure")
+    }
+}
+
+test "random picks from the filtered bookmarks" {
+    provide { FixedSettings(Config { secret_key: "test-only" }), FakeStore(sample_store()), TestPages } {
+        let modal = show("/bookmark/details/?id=random&modal=True&flt0_id_equals=2")
+        assert modal.contains("View Record #2") && modal.contains("modal-random") && !modal.contains("<html")
+        assert flash_after(http.call(.Get, "/bookmark/details/?id=random&flt0_id_equals=9")) == "Record does not exist."
+    }
+}

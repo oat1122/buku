@@ -1,7 +1,7 @@
 namespace bukuserver_blood
 
 /// The settings in BUKUSERVER_*, with the same accepted values and defaults as bukuserver/server.py.
-/// Read them once before serving: a worker of http.serve may not reach the environment.
+/// Read them once before serving: a layer that worker threads share may not reach the environment.
 pub fn env_config(static_root: str) -> Config
     needs { std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Stdio }
     fails { std.os.Errno }

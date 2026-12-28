@@ -153,7 +153,7 @@ def parse_args():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('groups', nargs='*', help=f"all when missing: {' '.join(GROUPS)}")
     parser.add_argument('--candidate', default=BLOOD, metavar='COMMAND',
-                        help='server command with {db} and {port}; settings arrive as BUKUSERVER_* variables')
+                        help='server command with {port}; the database and settings arrive as BUKUSERVER_* variables')
     parser.add_argument('--self-check', dest='candidate', action='store_const', const=PYTHON, help='compare Python with itself')
     parser.add_argument('--log', type=argparse.FileType('w', encoding='utf-8', errors='backslashreplace'), metavar='FILE',
                         help='write every request with the answer of the reference')

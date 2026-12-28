@@ -1,0 +1,128 @@
+namespace bukuserver_blood
+
+/// As many slices as the charts have colors.
+priv const CHART_SLICES: u64 = 12
+
+/// One ranking of the page, with the ids that its chart and its "View all" window have.
+priv struct Ranking {
+    heading: str,
+    column: str,
+    window_title: str,
+    chart: str,
+    window: str,
+    /// Slug of the bookmark filter that a name links to.
+    filter: str,
+    unnamed: str,
+    nothing: str,
+    /// Most common first; the same count by name.
+    counts: Vec<(str, u64)>,
+}
+
+pub fn statistic_page(mut visit: Visit) -> http.Response needs { Store, std.sys.Clock } fails { StoreError } {
+    let rows: Vec<Record> = Store.all([])?
+    let created: std.time.Timestamp = std.sys.Clock.wall()
+    let body: html.Html = html"""
+<div class="container mb-4">
+  <form class="mb-4" action="${link_to(visit, "/statistic/", [])}" method="POST">
+    Data created
+    <span id="created" title="${std.time.format_rfc3339(created)}" data-timestamp="${created.ns / 1000000000}">just now</span>
+    <button type="submit" class="btn btn-secondary btn-sm">refresh</button>
+  </form>
+  ${html.each(rankings(rows), { ranking => ranking_section(visit, ranking) })}
+</div>
+"""
+    show_page(mut visit, WebPage {
+        tab: .Statistic, body,
+        scripts: ["bukuserver/js/Chart.js", "pages/statistic.js"],
+    })
+}
+
+priv fn rankings(rows: [Record]) -> Vec<Ranking> {
+    let netlocs: Map<str, u64> = Map.new()
+    let tags: Map<str, u64> = Map.new()
+    let titles: Map<str, u64> = Map.new()
+    for i in 0..rows.len {
+        count_name(mut netlocs, netloc_of(rows[i].url) ?? "")
+        count_name(mut titles, rows[i].title.clone() ?? "")
+        for tag in split_tags(rows[i].tags) { count_name(mut tags, tag) }
+    }
+    [
+        Ranking {
+            heading: "Netloc", column: "Netloc", window_title: "Netloc ranking", chart: "mostCommonChart", window: "netlocModal",
+            filter: "url_netloc_match", unnamed: "(no netloc)", nothing: "No bookmarks found.", counts: ranked(netlocs, 1),
+        },
+        Ranking {
+            heading: "Tag", column: "Tag", window_title: "Tag ranking", chart: "mostCommonTagChart", window: "tagRankModal",
+            filter: "tags_contain", unnamed: "", nothing: "No tags found.", counts: ranked(tags, 1),
+        },
+        Ranking {
+            heading: "Title (common)", column: "Title", window_title: "Common titles ranking", chart: "mostCommonTitleChart",
+            window: "titleModal", filter: "title_equals", unnamed: "(no title)", nothing: "No common titles found.",
+            counts: ranked(titles, 2),
+        },
+    ]
+}
+
+priv fn count_name(mut counts: Map<str, u64>, name: str) { counts.insert(name.clone(), (counts.get_cloned(name) ?? 0) + 1) }
+
+priv fn ranked(counts: Map<str, u64>, least: u64) -> Vec<(str, u64)> {
+    let entries: Vec<(str, u64)> = [entry.clone() for entry in counts.entries() if entry.1 >= least]
+    entries.sort_by({ a, b => if a.1 == b.1 { a.0.cmp(b.0) } else { b.1.cmp(a.1) } })
+    entries
+}
+
+priv fn ranking_section(visit: Visit, ranking: Ranking) -> html.Html {
+    if ranking.counts.is_empty() { return html"<h3 class=\"col-md-12\">${ranking.heading}</h3><span>${ranking.nothing}</span>" }
+    let shown: u64 = std.num.min(ranking.counts.len(), CHART_SLICES)
+    let cropped: bool = shown < ranking.counts.len()
+    let table: str = "${ranking.chart}Table"
+    html"""
+<h3 class="col-md-12">${ranking.heading}</h3>
+<div class="row">
+  <div class="col-md-6">
+    <canvas id="${ranking.chart}" data-table="$table" width="500" height="500"></canvas>
+  </div>
+  <div class="col-md-6">
+    ${html.when(cropped) { html"""
+    <button type="button" class="btn btn-primary btn-sm" data-toggle="modal" data-target="#${ranking.window}">View all</button>
+""" }}
+    <table class="table" id="$table">${ranking_head(ranking, "")}${ranking_rows(visit, ranking, shown)}</table>
+  </div>
+</div>
+${html.when(cropped) { ranking_window(visit, ranking) }}
+"""
+}
+
+priv fn ranking_window(visit: Visit, ranking: Ranking) -> html.Html {
+    html"""
+<div class="modal fade" id="${ranking.window}" tabindex="-1" role="dialog">
+  <div class="modal-dialog" role="document">
+    <div class="modal-content">
+      ${modal_header(html"${ranking.window_title}")}
+      <div class="modal-body">
+        <table class="table table-sm">${ranking_head(ranking, "thead-dark")}${ranking_rows(visit, ranking, ranking.counts.len())}</table>
+      </div>
+    </div>
+  </div>
+</div>
+"""
+}
+
+priv fn ranking_head(ranking: Ranking, classes: str) -> html.Html {
+    html"<thead class=\"$classes\"><tr><th>Rank</th><th>${ranking.column}</th><th class=\"text-right\">Number</th></tr></thead>"
+}
+
+priv fn ranking_rows(visit: Visit, ranking: Ranking, shown: u64) -> html.Html {
+    html"""
+<tbody>
+  ${html.each([i for i in 0..std.num.min(shown, ranking.counts.len())], { i => ranking_row(visit, ranking, i) })}
+</tbody>
+"""
+}
+
+priv fn ranking_row(visit: Visit, ranking: Ranking, i: u64) -> html.Html {
+    let (name, count) = ranking.counts[i]
+    let label: str = if name.is_empty() { ranking.unnamed.clone() } else { name.clone() }
+    let bookmarks: str = filtered_url(visit, ranking.filter, name)
+    html"<tr><td>${i + 1}</td><td><a href=\"$bookmarks\">$label</a></td><td class=\"text-right\">$count</td></tr>"
+}

@@ -1,0 +1,44 @@
+namespace bukuserver_blood
+
+test "a session survives the signed cookie" {
+    let session = Session { csrf: "abc", saved: 7 }
+    add_flash(mut session, .Success, "บันทึกแล้ว \"ok\"")
+    let cookie = session_cookie("secret", session, http.CookieOptions { secure: false }) ?? ""
+    assert cookie.starts_with("buku_session=")
+    assert cookie.ends_with("; Path=/; SameSite=Lax; HttpOnly")
+    let sent = cookie[0..cookie.find(";")?].clone()
+    assert read_session("secret", "session=other; $sent") == session
+}
+
+test "a forged or missing cookie gives an empty session" {
+    let cookie = session_cookie("secret", Session { csrf: "abc" }, http.CookieOptions {}) ?? ""
+    let sent = cookie[0..cookie.find(";")?].clone()
+    assert read_session("other", sent) == Session {}
+    assert read_session("secret", sent.replace("a", "b")) == Session {}
+    assert read_session("secret", "") == Session {}
+    assert read_session("secret", "buku_session=x") == Session {}
+}
+
+test "flash messages stay small enough for a cookie" {
+    let session = Session {}
+    let long: str = ""
+    for _ in 0..200 { long.push("ก") }
+    for _ in 0..9 { add_flash(mut session, .Error, long) }
+    assert session.flashes.len() == 5
+    assert session.flashes[0].text.len() == 198
+    let cookie = session_cookie("secret", session, http.CookieOptions {}) ?? ""
+    assert cookie.len() < 4096
+}
+
+test "the CSRF token is made once and compared exactly" {
+    provide { std.sys.Random.Live } {
+        let session = Session {}
+        assert !csrf_matches(session, "")
+        let token = csrf_token(mut session)?
+        assert token.len() == 64
+        assert csrf_token(mut session)? == token
+        assert csrf_matches(session, token)
+        assert !csrf_matches(session, "")
+        assert !csrf_matches(session, "x$token")
+    }
+}

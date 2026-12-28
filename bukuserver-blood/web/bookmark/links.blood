@@ -1,0 +1,30 @@
+namespace bukuserver_blood
+
+/// The bookmark list with one filter, such as "tags_contain" for a tag.
+pub fn filtered_url(visit: Visit, slug: str, value: str) -> str { link_to(visit, "/bookmark/", [("flt0_$slug", value.clone())]) }
+
+/// A link to the bookmarked address itself. Any scheme passes, as in the Python server: bookmarklets are bookmarks too.
+pub fn bookmark_link(visit: Visit, url: str, text: str) -> html.Html {
+    let target = html.attr_if("target", "_blank", visit.config.open_in_new_tab)
+    html"<a href=\"${html.Url.raw_trusted(url.clone())}\" $target>$text</a>"
+}
+
+pub fn tag_badges(visit: Visit, tags: str) -> html.Html {
+    html.each(split_tags(tags), { tag => badge(filtered_url(visit, "tags_contain", tag.trim()), "secondary", html"$tag") })
+}
+
+pub fn badge(url: str, kind: str, text: html.Html) -> html.Html {
+    html"<a class=\"btn badge badge-$kind\" href=\"$url\">$text</a>"
+}
+
+pub fn favicon(netloc: str) -> html.Html {
+    let source: str = with_query("http://www.google.com/s2/favicons", [("domain", netloc.clone())])
+    html"<img class=\"favicon\" title=\"netloc:$netloc\" src=\"$source\">"
+}
+
+pub fn scheme_of(url: str) -> str {
+    match split_url(url) {
+        .Some(parts) => parts.scheme.clone(),
+        .None => "",
+    }
+}
