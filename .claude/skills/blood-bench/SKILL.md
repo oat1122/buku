@@ -32,6 +32,7 @@ python3 compare.py --self-check tags        # Python เทียบ Python ใ�
 BENCH_PORT=5003 python3 compare.py search & # คนละ port รันพร้อมกันได้ (ใช้ port +0 +1 +8)
 python3 crash.py 30                         # kill -9 ระหว่างเขียน แล้วตรวจไฟล์ด้วย sqlite3 จริง
 .venv/bin/python shared.py 15               # buku กับ server เขียนไฟล์เดียวกันพร้อมกัน
+python3 live.py 20                          # หน้าเว็บ 20 หน้ารู้การแก้จาก API และ buku ภายในกี่ ms
 ```
 
 - เทียบ status, `Location`, JSON และ**ข้อมูลในตารางหลังจบกลุ่ม** · เคสอยู่ที่ `bench/cases/`

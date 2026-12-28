@@ -25,12 +25,3 @@ export function countTags(bookmarks: Bookmark[]): TagCount[] {
     .map(([tag, count]) => ({ tag, count }))
     .toSorted((a, b) => b.count - a.count || a.tag.localeCompare(b.tag, 'th'))
 }
-
-const COLORS = 5
-
-/** The same tag always gets the same strip of film, 0 to 4. */
-export function colorOf(tag: string): number {
-  let sum = 0
-  for (const letter of tag) sum = (sum * 31 + (letter.codePointAt(0) ?? 0)) % 9973
-  return sum % COLORS
-}

@@ -8,6 +8,7 @@
     "erasableSyntaxOnly": true,
     "verbatimModuleSyntax": true,
     "jsx": "react-jsx",
+    "paths": { "@/*": ["./src/*"] },
     "types": ["vite/client", "node"],
     "noEmit": true,
     "strict": true,

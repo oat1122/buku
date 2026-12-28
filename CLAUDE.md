@@ -4,7 +4,7 @@ CLI จัดการ bookmark (`buku.py`) กับเว็บ UI/API (`bukus
 `origin` = oat1122/buku · `upstream` = jarun/buku: ห้ามให้ `CLAUDE.md`, `.claude/`, `.serena/`, `bench/`, `bukuserver-blood/` ติดไปใน PR ที่ส่ง upstream
 
 **เป้าหมายของ fork**: ลองเล่นภาษา [Blood](https://blood-lang.org/) โดยพอร์ต `bukuserver/` ทั้งตัว แล้ววัดความเร็วเทียบกับ Python
-- โค้ด Blood อยู่ที่ `bukuserver-blood/` (ครบทั้ง REST API และหน้าเว็บ วิธีเปิดอยู่ใน `README.md`) · หน้าแรกเป็น React + Vite ที่ `bukuserver-blood/ui/` · `buku.py` กับ `bukuserver/` เป็นตัวอ้างอิง ห้ามแก้เพื่อการวัด
+- โค้ด Blood อยู่ที่ `bukuserver-blood/` (ครบทั้ง REST API และหน้าเว็บ วิธีเปิดอยู่ใน `README.md`) · หน้าแรกเป็น React + Vite + shadcn/ui ที่ `bukuserver-blood/ui/` · `buku.py` กับ `bukuserver/` เป็นตัวอ้างอิง ห้ามแก้เพื่อการวัด
 - พอร์ตหรือวัดความเร็ว → ทำตามสกิล `blood-bench` (`.claude/skills/blood-bench/SKILL.md`)
 - **งาน Blood (build, test, วัดความเร็ว) รันบนเครื่องนี้ ไม่ใช้ Colab** (user 2026-12-28) เป็นข้อยกเว้นจากกฎ global · test ฝั่ง Python ของ buku ยังรันบน Colab
 - **ทดสอบเสร็จทุกครั้งต้องเขียนผลและปัญหาที่เจอ** ลง `bench/results/` แม้รอบนั้นจะพัง
@@ -31,6 +31,7 @@ CLI จัดการ bookmark (`buku.py`) กับเว็บ UI/API (`bukus
 - `bukuserver/translations/`: `.po` `.mo` สร้างด้วย `python -m bukuserver.translations` (ดู `bukuserver/translations/README.md`)
 - `bukuserver/apidocs/`: สคีมา API ของ flasgger
 - `tests/vcr_cassettes/`, `tests/cassettes/`, `tests/test_bukuDb/`: fixtures ที่ test อ้างตาม path
+- `bukuserver-blood/ui/src/components/ui/`, `src/lib/`, `src/hooks/`: `npx shadcn add` เขียนไฟล์ลงที่นี่
 - `auto-completion/`: ผู้ใช้และ package ติดตั้งตาม path
 
 @.claude/knowledge/MAP.md
