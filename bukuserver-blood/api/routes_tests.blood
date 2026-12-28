@@ -1,0 +1,7 @@
+namespace bukuserver_blood
+
+test "the routes do not overlap" {
+    let b: http.RouterBuilder = http.RouterBuilder.new()
+    api_routes(mut b, .SameDir)?
+    let _ = http.RouterBuilder.compile(move b)?
+}

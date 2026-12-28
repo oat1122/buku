@@ -1,10 +1,23 @@
 namespace bukuserver_blood
 
+/// What Python takes for a word, a digit, a space and equal letters.
+pub struct Language { words: WordTable, regex: regex.Unicode }
+
+pub fn Language.new() -> Language {
+    let words: WordTable = WordTable.new()
+    let regex: regex.Unicode = python_unicode(words)
+    Language { words, regex }
+}
+
 /// Port of BukuDb.searchdb(): positions of the matching rows, best score first.
-pub fn find_rows(mut snapshot: Snapshot, query: SearchQuery, words: WordTable) -> Vec<u64> fails { StoreError } {
+pub fn find_rows(mut snapshot: Snapshot, query: SearchQuery, language: Language) -> Vec<u64> fails { StoreError } {
     let clauses: Vec<Clause> = []
     for keyword in query.keywords {
-        if clause_of(keyword, query) is .Some(clause) { clauses.push(clause) }
+        if clause_of(keyword, query) is .Some(clause) {
+            // A comma separates tag names, so the reference refuses it in an expression.
+            if query.regex && clause.tags.len() > 1 { fail StoreError.BadPattern { pattern: keyword.clone() } }
+            clauses.push(clause)
+        }
     }
     if clauses.is_empty() { return [] }
     let order: Vec<u64> = ordered_positions(snapshot.rows, order_keys(query.order))
@@ -17,10 +30,10 @@ pub fn find_rows(mut snapshot: Snapshot, query: SearchQuery, words: WordTable) -
     if !query.regex && snapshot.texts is .None { snapshot.texts = .Some(SearchTexts.new(snapshot.rows)) }
     for clause in clauses {
         let hits: Vec<bool> = if query.regex {
-            regex_hits(snapshot.rows, clause)? ?? return []
+            regex_hits(snapshot.rows, clause, language.regex)? ?? return []
         } else {
             let .Some(texts) = snapshot.texts else { return [] }
-            text_hits(snapshot.rows, texts, clause, words)
+            text_hits(snapshot.rows, texts, clause, language.words)
         }
         for i in 0..hits.len() { if hits[i] { scores[i] += 1 } }
     }
@@ -59,19 +72,17 @@ priv fn text_hits(rows: Vec<Record>, texts: SearchTexts, clause: Clause, words: 
 }
 
 /// `.None` when the expression is malformed.
-priv fn regex_hits(rows: Vec<Record>, clause: Clause) -> Option<Vec<bool>> fails { StoreError } {
-    let source: str = clause.title.clone() ?? clause.url.clone() ?? clause.desc.clone() ?? clause.tags.get(0) ?? ""
-    if clause.tags.len() > 1 { fail StoreError.BadPattern { pattern: source } }
-    let .Some(pattern) = compile_pattern(source)? else { return .None }
-    let tag: str = clause.tags.get(0) ?? ""
-    let tag_pattern: Option<Pattern> = if !tag.is_empty() && tag != source { compile_pattern(tag)? } else { .None }
+priv fn regex_hits(rows: Vec<Record>, clause: Clause, tables: regex.Unicode) -> Option<Vec<bool>> fails { StoreError } {
+    let source: str = clause.title.clone() ?? clause.url.clone() ?? clause.desc.clone() ?? ""
+    let .Some(field_pattern) = compile_pattern(source, tables)? else { return .None }
+    let .Some(tag_pattern) = compile_pattern(clause.tags.get(0) ?? "", tables)? else { return .None }
     let hits: Vec<bool> = Vec.with_capacity(rows.len())
     for i in 0..rows.len() {
         let row = rows[i]
-        let hit: bool = (clause.title is .Some(_) && row.title is .Some(title) && pattern.matches(title))
-            || (clause.url is .Some(_) && pattern.matches(row.url))
-            || (clause.desc is .Some(_) && pattern.matches(row.desc))
-            || (!clause.tags.is_empty() && (if tag_pattern is .Some(other) { other.matches(row.tags) } else { pattern.matches(row.tags) }))
+        let hit: bool = (clause.title is .Some(_) && row.title is .Some(title) && field_pattern.matches(title))
+            || (clause.url is .Some(_) && field_pattern.matches(row.url))
+            || (clause.desc is .Some(_) && field_pattern.matches(row.desc))
+            || (!clause.tags.is_empty() && tag_pattern.matches(row.tags))
         hits.push(hit)
     }
     .Some(hits)

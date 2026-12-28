@@ -54,18 +54,17 @@ pub fn delete_rows(mut db: bsqlite.Database, ids: Vec<i64>) -> u64 needs { std.s
     let wanted: Vec<i64> = ids.clone()
     wanted.sort()
     db.transaction_immediate { mut tx =>
-        let gone: Vec<i64> = []
-        for id in wanted {
-            if tx.exec_params("DELETE FROM bookmarks WHERE id = ?", [bsqlite.OwnedVal.Int(id)])? > 0 { gone.push(id) }
-        }
-        for i in 0..gone.len() {
-            let next: i64 = gone.get(i + 1) ?? std.i64.MAX
-            if next - gone[i] == 1 { continue }
+        let deleted: u64 = 0
+        for id in wanted { deleted += tx.exec_params("DELETE FROM bookmarks WHERE id = ?", [bsqlite.OwnedVal.Int(id)])?.to_u64() }
+        if deleted == 0 { return 0 }
+        for i in 0..wanted.len() {
+            let next: i64 = wanted.get(i + 1) ?? std.i64.MAX
+            if next - wanted[i] == 1 { continue }
             let _ = tx.exec_params("UPDATE bookmarks SET id = id - ? WHERE id > ? AND id < ?", [
-                bsqlite.OwnedVal.Int(i.to_i64() + 1), bsqlite.OwnedVal.Int(gone[i]), bsqlite.OwnedVal.Int(next),
+                bsqlite.OwnedVal.Int(i.to_i64() + 1), bsqlite.OwnedVal.Int(wanted[i]), bsqlite.OwnedVal.Int(next),
             ])?
         }
-        gone.len()
+        deleted
     }?
 }
 

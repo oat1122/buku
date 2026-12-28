@@ -22,7 +22,7 @@ pub layer LiveStore(file: str): Store, Replies needs { std.sys.Fs } fails { Stor
     fn found(query: SearchQuery) -> Vec<u8> fails { StoreError } {
         vault.with { mut v =>
             v.refresh()?
-            let positions: Vec<u64> = find_rows(mut v.snapshot, query, v.words)?
+            let positions: Vec<u64> = find_rows(mut v.snapshot, query, v.language)?
             v.snapshot.list_body(positions)
         }
     }
@@ -56,7 +56,7 @@ pub layer LiveStore(file: str): Store, Replies needs { std.sys.Fs } fails { Stor
     fn search(query: SearchQuery) -> Vec<Record> fails { StoreError } {
         vault.with { mut v =>
             v.refresh()?
-            let positions: Vec<u64> = find_rows(mut v.snapshot, query, v.words)?
+            let positions: Vec<u64> = find_rows(mut v.snapshot, query, v.language)?
             v.snapshot.pick(positions)
         }
     }

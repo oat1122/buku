@@ -9,7 +9,7 @@ pub fn parse_id(segment: str) -> Option<i64> {
         let digit: u8 = text.byte(i)
         if digit < '0' || digit > '9' { return .None }
     }
-    let id: i64 = std.num.parse_i64(text) catch { _ => 9_223_372_036_854_775_807 }
+    let id: i64 = std.num.parse_i64(text) catch { std.Malformed { .. } | std.Overflow { .. } => std.i64.MAX }
     .Some(id)
 }
 

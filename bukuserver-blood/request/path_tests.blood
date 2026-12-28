@@ -1,0 +1,14 @@
+namespace bukuserver_blood
+
+test "parse_id accepts digits only" {
+    assert parse_id("12") == .Some(12)
+    assert parse_id("%31") == .Some(1)
+    assert parse_id("99999999999999999999") == .Some(9_223_372_036_854_775_807)
+    for text in ["", "-1", "+1", "1.0", "1%20", "a", "๑", "%E0%B9%91", "1_0"] { assert parse_id(text) == .None }
+}
+
+test "read_segment decodes a path segment" {
+    assert read_segment("a%20b+c") == "a b+c"
+    assert read_segment("%E0%B8%81") == "ก"
+    assert read_segment("%FF") == "\u{fffd}"
+}

@@ -11,6 +11,8 @@ import urllib.request
 BENCH = pathlib.Path(__file__).resolve().parent
 WORK = BENCH / 'work'
 FIRST_PORT = int(os.getenv('BENCH_PORT', '5001'))
+# Databases and logs of one run; runs on different ports can go side by side.
+RUN = WORK / f'run-{FIRST_PORT}'
 _GUNICORN = pathlib.Path(os.getenv('BENCH_VENV', str(BENCH / '.venv'))) / 'bin/gunicorn'
 
 # Server commands; {db} and {port} are filled in.
@@ -22,7 +24,7 @@ BLOOD = shlex.quote(str(WORK / 'bukuserver_blood')) + ' {db} {port}'
 class Server:
     def __init__(self, name, command, *, port):
         self.name, self.command, self.port = name, command, port
-        self.db = WORK / 'servers' / name / 'bookmarks.db'
+        self.db = RUN / name / 'bookmarks.db'
         self.env, self.proc = {}, None
 
     @property
@@ -31,7 +33,7 @@ class Server:
 
     @property
     def log(self):
-        return WORK / f'{self.name}.log'
+        return RUN / f'{self.name}.log'
 
     def start(self, seed, env=None):
         """Starts on a fresh copy of `seed`; returns the seconds until the first answer."""

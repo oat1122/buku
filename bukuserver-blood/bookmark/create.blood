@@ -31,5 +31,8 @@ priv fn read_new(body: Members) -> NewBookmark fails { Refusal } {
         .Empty => .Some(""),
         .Unusable => fail Refusal.Answer(.Failure),
     }
-    NewBookmark { url, title, tags, desc, fetch: body.flag("fetch") }
+    let fetch: bool = body.flag("fetch")
+    // The reference crashes when it has to fetch an address that is not a string.
+    if fetch && body.field("url") is .Number { .. } { fail Refusal.WrongShape }
+    NewBookmark { url, title, tags, desc, fetch }
 }

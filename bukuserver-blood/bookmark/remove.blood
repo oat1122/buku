@@ -8,8 +8,7 @@ pub fn remove_range(first: i64, last: i64) -> http.Response needs { Store } fail
     if !is_range(first, last)? { return reply(.RangeNotValid) }
     let ids: Vec<i64> = []
     for id in first..=last { ids.push(id) }
-    let _ = Store.delete(ids)?
-    reply(.Success)
+    reply_flag(Store.delete(ids)? > 0)
 }
 
 /// Deletes what a search finds; the search arrives as a form.

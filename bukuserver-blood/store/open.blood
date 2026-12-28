@@ -18,7 +18,7 @@ pub fn open_database(path: str) -> bsqlite.Database
 
 /// Where the data lives, with symbolic links followed so that file times are those of the real file.
 pub fn real_path(path: str) -> str needs { std.sys.Fs } {
-    std.sys.Fs.resolve(path) catch { _ => path.clone() }
+    std.sys.Fs.resolve(path) catch { std.sys.IoError { .. } => path.clone() }
 }
 
 /// Changes whenever any program commits to the database.
@@ -33,9 +33,9 @@ pub struct Stamp {
 
 /// `.None` when the database file is gone.
 pub fn stamp_of(path: str, log_path: str) -> Option<Stamp> needs { std.sys.Fs } {
-    let main: std.sys.Stat = std.sys.Fs.stat(path) catch { _ => return .None }
+    let main: std.sys.Stat = std.sys.Fs.stat(path) catch { std.sys.IoError { .. } => return .None }
     let stamp: Stamp = Stamp { inode: main.inode, size: main.len, modified: main.modified.ns, log_size: 0, log_modified: 0 }
-    let log: std.sys.Stat = std.sys.Fs.stat(log_path) catch { _ => return .Some(stamp) }
+    let log: std.sys.Stat = std.sys.Fs.stat(log_path) catch { std.sys.IoError { .. } => return .Some(stamp) }
     stamp.log_size = log.len
     stamp.log_modified = log.modified.ns
     .Some(stamp)

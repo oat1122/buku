@@ -7,7 +7,7 @@ pub enum Outcome {
     BookmarkNotFound, RangeNotValid, TagNotFound, DbNotFound, ReadOnly,
 }
 
-priv fn describe(outcome: Outcome) -> (u16, str) {
+priv fn status_of(outcome: Outcome) -> (u16, str) {
     match outcome {
         .Success => (200u16, "Success."),
         .Failure => (409u16, "Failure."),
@@ -26,7 +26,7 @@ priv fn describe(outcome: Outcome) -> (u16, str) {
 
 /// `fields` are extra members of the body: a name and its value, already written as JSON.
 pub fn reply(outcome: Outcome, fields: Vec<(str, str)> = []) -> http.Response {
-    let (status, message) = describe(outcome)
+    let (status, message) = status_of(outcome)
     let out: std.bytes.Bytes = std.bytes.Bytes.new()
     out.push_str(if outcome == Outcome.Success { "{\"status\":0,\"message\":" } else { "{\"status\":1,\"message\":" })
     std.json.push_str(mut out, message)

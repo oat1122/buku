@@ -67,4 +67,9 @@ WRITES = Group([
     send('DELETE', '/api/tags/THAI'),
     send('DELETE', '/api/tags/under_score'),
     get('/api/tags'), _ALL,
+    # Names that end in a dot or a space
+    send_json('PUT', '/api/tags/news', {'tags': ['etc.', '..']}),
+    get('/api/tags/etc.'), get('/api/tags/..'), get('/api/tags/Etc.%20'), get('/api/tags/none.'),
+    send_json('PUT', '/api/tags/etc.', {'tags': ['a.', 'b']}), send_json('PUT', '/api/tags/a.', b'{'.decode()),
+    send('DELETE', '/api/tags/a.'), send('DELETE', '/api/tags/a.'), _ALL,
 ])

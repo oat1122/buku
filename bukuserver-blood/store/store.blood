@@ -47,7 +47,7 @@ pub enum StoreError {
 
 /// The bookmark database. A write returns once it is committed, and later reads see it, as they see
 /// writes made by other programs. Deleting shifts every later id down, like `retain_order=True`.
-pub service Store {
+pub shareable service Store {
     fn all(order: Vec<str>) -> Vec<Record> fails { StoreError }
     fn search(query: SearchQuery) -> Vec<Record> fails { StoreError }
     fn by_id(id: i64) -> Option<Record> fails { StoreError }

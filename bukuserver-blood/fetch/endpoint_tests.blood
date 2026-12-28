@@ -1,42 +1,47 @@
 namespace bukuserver_blood
 
 priv fn shown(res: http.Response) -> str {
-    let text: str = if res.body is .Text(body) { body.clone() } else { "" }
+    let text: str = if res.body is .Bytes(body) { std.text.from_utf8_lossy(body.view_of()) } else { "" }
     "${res.status} $text"
+}
+
+priv fn form(body: str) -> Vec<(str, str)> { read_pairs(std.bytes.of_str(body).view_of()) }
+
+priv fn refusal_of(body: str) -> Option<Refusal> needs { Fetch, Settings } {
+    let _ = fetch_data_reply(form(body)) catch { refusal => return .Some(refusal) }
+    .None
 }
 
 /// Expected values come from posting the same bodies to bukuserver with a stubbed fetch.
 test "fetch_data" {
     provide { FixedSettings(Config { fetch_by_ip: true }), std.sys.Clock.Fixed, http.Client.Stub(.empty()), HttpFetch(.None) } {
         http.ClientStubCtrl.on_get("/", 200, "<title>\"ท\"</title><meta name=description content='d'><meta name=keywords content='a,b'>")
-        assert shown(fetch_data_reply("url=http%3A%2F%2F127.0.0.1%2F&url=other")) == "200 {\"status\":0,\"message\":\"Success.\",\"url\":\"http://127.0.0.1/\",\"title\":\"\\\"ท\\\"\",\"desc\":\"d\",\"keywords\":\"a,b\",\"mime\":false,\"bad\":false,\"fetch_status\":200}"
-        assert shown(network_handle_reply("url=http://127.0.0.1/")) == "200 {\"status\":0,\"message\":\"Success.\",\"title\":\"\\\"ท\\\"\",\"description\":\"d\",\"tags\":\"a,b\",\"recognized mime\":0,\"bad url\":0}"
+        assert shown(fetch_data_reply(form("url=http%3A%2F%2F127.0.0.1%2F&url=other"))?) == "200 {\"status\":0,\"message\":\"Success.\",\"url\":\"http://127.0.0.1/\",\"title\":\"\\\"ท\\\"\",\"desc\":\"d\",\"keywords\":\"a,b\",\"mime\":false,\"bad\":false,\"fetch_status\":200}"
+        assert shown(network_handle_reply(form("url=http://127.0.0.1/"))?) == "200 {\"status\":0,\"message\":\"Success.\",\"title\":\"\\\"ท\\\"\",\"description\":\"d\",\"tags\":\"a,b\",\"recognized mime\":0,\"bad url\":0}"
         for body in ["", "url=", "url=%20+", "link=1", "url=&url=http://a.test/"] {
-            let expected: str = "422 {\"status\":1,\"message\":\"Input data not valid.\",\"errors\":{\"url\":[\"This field is required.\"]}}"
-            assert shown(fetch_data_reply(body)) == expected
-            assert shown(network_handle_reply(body)) == expected
+            assert refusal_of(body) == .Some(Refusal.Invalid(Problems { fields: [("url", "[\"This field is required.\"]")] }))
         }
     }
 }
 
 test "bare IP hosts follow BUKUSERVER_FETCH_BY_IP" {
     provide { FixedSettings(Config {}), std.sys.Clock.Fixed, http.Client.Stub(.empty()), HttpFetch(.None) } {
-        assert shown(fetch_data_reply("url=http://127.0.0.1/")) == "200 {\"status\":0,\"message\":\"Success.\",\"url\":\"http://127.0.0.1/\",\"title\":\"\",\"desc\":\"\",\"keywords\":\"\",\"mime\":false,\"bad\":true,\"fetch_status\":null}"
-        assert shown(network_handle_reply("url=http://127.0.0.1/")).ends_with("\"recognized mime\":0,\"bad url\":1}")
+        assert shown(fetch_data_reply(form("url=http://127.0.0.1/"))?) == "200 {\"status\":0,\"message\":\"Success.\",\"url\":\"http://127.0.0.1/\",\"title\":\"\",\"desc\":\"\",\"keywords\":\"\",\"mime\":false,\"bad\":true,\"fetch_status\":null}"
+        assert shown(network_handle_reply(form("url=http://127.0.0.1/"))?).ends_with("\"recognized mime\":0,\"bad url\":1}")
     }
 }
 
 test "refresh" {
     provide { std.tasks.PoolTasks, RefreshRows([row(1, "one"), row(2, "two")]), TitleFromUrl } {
-        assert shown(refresh_reply(.Some(7), "")?) == "404 {\"status\":1,\"message\":\"Bookmark not found.\"}"
-        assert shown(refresh_reply(.Some(2), "threads=x")?) == "200 {\"status\":0,\"message\":\"Success.\"}"
+        assert shown(refresh_reply(.Some(7), form(""))?) == "404 {\"status\":1,\"message\":\"Bookmark not found.\"}"
+        assert shown(refresh_reply(.Some(2), form("threads=x"))?) == "200 {\"status\":0,\"message\":\"Success.\"}"
         assert titles()? == "1:old 1/old 2:two/new"
-        assert shown(refresh_reply(.Some(0), "threads=-2")?) == "200 {\"status\":0,\"message\":\"Success.\"}"
+        assert shown(refresh_reply(.Some(0), form("threads=-2"))?) == "200 {\"status\":0,\"message\":\"Success.\"}"
         assert titles()? == "1:old 1/old 2:two/new"
-        assert shown(refresh_reply(.None, "threads=+7+")?) == "200 {\"status\":0,\"message\":\"Success.\"}"
+        assert shown(refresh_reply(.None, form("threads=+7+"))?) == "200 {\"status\":0,\"message\":\"Success.\"}"
         assert titles()? == "1:one/new 2:two/new"
     }
     provide { std.tasks.PoolTasks, RefreshRows([]), TitleFromUrl } {
-        assert shown(refresh_reply(.None, "")?) == "409 {\"status\":1,\"message\":\"Failure.\"}"
+        assert shown(refresh_reply(.None, form(""))?) == "409 {\"status\":1,\"message\":\"Failure.\"}"
     }
 }

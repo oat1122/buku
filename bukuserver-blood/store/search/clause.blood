@@ -13,11 +13,12 @@ pub struct Clause {
 }
 
 /// Port of BukuDb._search_tokens(). `.None` when the keyword searches for nothing.
+/// searchdb() does not pass `regex` on, so tags are split and lower-cased even in a regex search.
 pub fn clause_of(keyword: str, query: SearchQuery) -> Option<Clause> {
     let deep: bool = query.deep && !query.regex
     let word: str = keyword.clone()
     if query.markers {
-        if keyword.starts_with("#") { return tag_clause(keyword, query.regex) }
+        if keyword.starts_with("#") { return tag_clause(keyword) }
         if keyword.starts_with("*") { word = after_marker(keyword) }
         if keyword.starts_with(".") || keyword.starts_with(":") || keyword.starts_with(">") {
             let rest: str = after_marker(keyword)
@@ -29,19 +30,19 @@ pub fn clause_of(keyword: str, query: SearchQuery) -> Option<Clause> {
         }
     }
     if word.is_empty() { return .None }
-    let tags: Vec<str> = if query.regex && !query.markers { [word.clone()] } else { tag_names(word) }
+    let tags: Vec<str> = tag_names(word)
     .Some(Clause { title: .Some(word.clone()), url: .Some(word.clone()), desc: .Some(move word), tags, deep, deep_tags: deep })
 }
 
 priv fn after_marker(keyword: str) -> str { keyword[1..keyword.len()].clone() }
 
 /// "#a,b" finds bookmarks with both tags, in part or whole; "#,a" only whole tags.
-priv fn tag_clause(keyword: str, regex: bool) -> Option<Clause> {
+priv fn tag_clause(keyword: str) -> Option<Clause> {
     let whole: bool = keyword.starts_with("#,")
     let start: u64 = if whole { 2 } else { 1 }
     let names: str = keyword[start..keyword.len()].clone()
     if names.is_empty() || names.starts_with(",") { return .None }
-    let tags: Vec<str> = if regex { [names] } else { tag_names(names) }
+    let tags: Vec<str> = tag_names(names)
     if tags.is_empty() { .None } else { .Some(Clause { tags, deep_tags: !whole }) }
 }
 

@@ -15,4 +15,6 @@ test "netloc_of matches buku.get_netloc" {
     assert netloc_of("about:newtab") == .None
     assert netloc_of("") == .None
     assert netloc_of("?q") == .None
+    assert netloc_of("http://a⁈b.com/") == .None
+    assert netloc_of("http://ไทย.test/⁈") == .Some("ไทย.test")
 }

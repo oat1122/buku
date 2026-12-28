@@ -4,7 +4,7 @@ namespace bukuserver_blood
 pub fn show_database() -> http.Response needs { Store, std.sys.Fs } {
     let (folder, file) = split_path(Store.path())
     let names: str = "["
-    let entries: Vec<std.sys.DirEntry> = std.sys.Fs.list(folder) catch { _ => [] }
+    let entries: Vec<std.sys.DirEntry> = std.sys.Fs.list(folder) catch { std.sys.IoError { .. } => [] }
     for entry in entries {
         if !entry.name.ends_with(".db") || !is_file("$folder/${entry.name}") { continue }
         if names.len() > 1 { names.push(",") }
@@ -28,7 +28,7 @@ pub fn switch_database(form: Vec<(str, str)>) -> http.Response needs { Store, Se
     let path: str = "$folder/$name.db"
     let may_create: bool = config.db_switch == DbSwitchMode.SameDir && !config.readonly
     if !may_create && !is_file(path) { return reply(.DbNotFound, [("path", json_text(path))]) }
-    Store.switch(path) catch { _ => return reply(.Failure, [("error", "\"Failed to switch databases.\"")]) }
+    Store.switch(path) catch { StoreError.Database { .. } | StoreError.Duplicate | StoreError.BadPattern { .. } => return reply(.Failure, [("error", "\"Failed to switch databases.\"")]) }
     reply(.Success, [("name", json_text(name)), ("path", json_text(path))])
 }
 
@@ -42,6 +42,6 @@ priv fn split_path(path: str) -> (str, str) {
 priv fn plain_name(file: str) -> str { if file.ends_with(".db") { file[0..file.len() - 3].clone() } else { file.clone() } }
 
 priv fn is_file(path: str) -> bool needs { std.sys.Fs } {
-    let info: std.sys.Stat = std.sys.Fs.stat(real_path(path)) catch { _ => return false }
+    let info: std.sys.Stat = std.sys.Fs.stat(real_path(path)) catch { std.sys.IoError { .. } => return false }
     info.kind == std.sys.FileKind.File
 }

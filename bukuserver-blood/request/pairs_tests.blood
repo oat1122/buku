@@ -1,0 +1,18 @@
+namespace bukuserver_blood
+
+priv fn pairs(text: str) -> Vec<(str, str)> { read_pairs(std.bytes.of_str(text).view_of()) }
+
+/// Expected values come from werkzeug's `url_decode`.
+test "read_pairs decodes names and values in order" {
+    assert pairs("a=1&b=x+y%2B&a=2") == [("a", "1"), ("b", "x y+"), ("a", "2")]
+    assert pairs("&&%6B=%E0%B8%81&flag&=v&") == [("k", "ก"), ("flag", ""), ("", "v")]
+    assert pairs("a=100%&b=%zz&c=%FF&d=x=y") == [("a", "100%"), ("b", "%zz"), ("c", "%FF"), ("d", "x=y")]
+    assert pairs("") == []
+}
+
+test "lookups by name" {
+    let form = pairs("k=a&k=b&on=true&off=false&empty=")
+    assert values_of(form, "k") == ["a", "b"] && values_of(form, "x") == []
+    assert first_of(form, "k") == .Some("a") && first_of(form, "x") == .None
+    assert flag_of(form, "on") && flag_of(form, "k") && !flag_of(form, "off") && !flag_of(form, "empty") && !flag_of(form, "x")
+}

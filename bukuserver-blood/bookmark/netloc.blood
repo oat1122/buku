@@ -19,7 +19,7 @@ pub fn split_url(text: str) -> Option<UrlParts> {
         let stop: u64 = std.text.skip_bytes(rest, 2, { c => c != '/' && c != '?' && c != '#' })
         netloc = rest[2..stop].clone()
         rest = rest[stop..rest.len()].clone()
-        if !has_valid_brackets(netloc) { return .None }
+        if !has_valid_brackets(netloc) || has_disguised_mark(netloc) { return .None }
     }
     let (before, fragment) = cut_at(rest, "#")
     let (path, query) = cut_at(before, "?")
@@ -46,7 +46,7 @@ priv fn is_scheme(name: str) -> bool {
 }
 
 priv fn cut_at(text: str, mark: str) -> (str, str) {
-    let at: u64 = text.find(mark) catch { _ => return (text.clone(), "") }
+    let at: u64 = text.find(mark) catch { NotFound => return (text.clone(), "") }
     (text[0..at].clone(), text[at + 1..text.len()].clone())
 }
 
@@ -56,17 +56,27 @@ priv fn starts_with_port(path: str) -> bool {
     stop > 0 && (stop == path.len() || path.byte(stop) == '/')
 }
 
+/// Characters that Unicode normalization (NFKC) turns into text with "/", "?", "#", "@" or ":".
+priv const DISGUISED_MARKS: str = "⁇⁈⁉℀℁℅℆⩴︓︖﹕﹖﹟﹫＃／：？＠";
+
+priv fn has_disguised_mark(netloc: str) -> bool {
+    for c in netloc.chars() {
+        for mark in DISGUISED_MARKS.chars() { if c == mark { return true } }
+    }
+    false
+}
+
 priv fn has_valid_brackets(netloc: str) -> bool {
     if !netloc.contains("[") && !netloc.contains("]") { return true }
-    let at: u64 = netloc.rfind("@") catch { _ => return is_bracketed_host(netloc) }
+    let at: u64 = netloc.rfind("@") catch { NotFound => return is_bracketed_host(netloc) }
     is_bracketed_host(netloc[at + 1..netloc.len()])
 }
 
 priv fn is_bracketed_host(host: str) -> bool {
     if !host.starts_with("[") { return false }
-    let stop: u64 = host.find("]") catch { _ => return false }
+    let stop: u64 = host.find("]") catch { NotFound => return false }
     let port: str = host[stop + 1..host.len()].clone()
     if !port.is_empty() && !port.starts_with(":") { return false }
-    let _ = std.sys.Ipv6Addr.parse(host[1..stop]) catch { _ => return false }
+    let _ = std.sys.Ipv6Addr.parse(host[1..stop]) catch { std.Malformed { .. } => return false }
     true
 }

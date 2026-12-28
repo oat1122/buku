@@ -46,17 +46,20 @@ pub fn push_folded(mut out: std.bytes.Bytes, text: str) {
 pub struct WordTable { bits: Vec<u64> }
 
 pub fn WordTable.new() -> WordTable {
-    let bits: Vec<u64> = Vec.with_capacity(17408)
-    for _ in 0..17408 { bits.push(0) }
+    let table: WordTable = WordTable.empty()
     for name in ["L", "N"] {
         let ranges = regex.ucd.general_ranges(name)
-        for i in 0..ranges.len() {
-            for code in ranges[i].lo..ranges[i].hi { bits[code / 64] |= 1u64 << (code % 64) }
-        }
+        for i in 0..ranges.len() { table.add(ranges[i].lo, ranges[i].hi) }
     }
-    let underscore: u64 = '_'
-    bits[underscore / 64] |= 1u64 << (underscore % 64)
-    WordTable { bits }
+    table.add('_', '`')
+    table
+}
+
+pub fn WordTable.empty() -> WordTable { WordTable { bits: Vec.filled(17408, 0) } }
+
+/// Adds the code points from `first` up to but not including `stop`.
+pub fn WordTable.add(mut table: WordTable, first: u64, stop: u64) {
+    for code in first..stop { table.bits[code / 64] |= 1u64 << (code % 64) }
 }
 
 pub fn WordTable.has(table: WordTable, c: u32) -> bool {
@@ -70,13 +73,13 @@ pub fn WordTable.ends_at(table: WordTable, text: [u8], at: u64) -> bool {
     if at == 0 || at > text.len { return false }
     let start: u64 = at - 1
     while start > 0 && text[start] >= 0x80u8 && text[start] < 0xc0u8 { start -= 1 }
-    let c: std.text.Decoded = std.bytes.decode_utf8_at(text, start) catch { _ => return false }
+    let c: std.text.Decoded = std.bytes.decode_utf8_at(text, start) catch { std.Malformed { .. } => return false }
     table.has(c.c)
 }
 
 /// Whether a word character starts at `at`.
 pub fn WordTable.starts_at(table: WordTable, text: [u8], at: u64) -> bool {
     if at >= text.len { return false }
-    let c: std.text.Decoded = std.bytes.decode_utf8_at(text, at) catch { _ => return false }
+    let c: std.text.Decoded = std.bytes.decode_utf8_at(text, at) catch { std.Malformed { .. } => return false }
     table.has(c.c)
 }

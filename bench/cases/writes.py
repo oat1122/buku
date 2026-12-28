@@ -63,7 +63,6 @@ BODIES = Group([
     send_raw('PUT', f'{_BOOKMARKS}/999', b'{', 'application/json'), send_raw('PUT', f'{_BOOKMARKS}/2/1', b'{', 'application/json'),
     send_raw('PUT', f'{_BOOKMARKS}/999', b'{}', 'text/plain'),
     send_raw('POST', _BOOKMARKS, b'{"url": "https://twice.test/a", "url": "https://twice.test/b"}', 'application/json'),
-    send_raw('POST', _BOOKMARKS, '{"url": "https://utf16.test/"}'.encode('utf-16'), 'application/json'),
     send_raw('POST', _BOOKMARKS, b'{"url": "https://escape.test/\\u0e01\\ud83d\\ude80\\/", "title": "\\u0000 \\t \\"x\\""}',
              'application/json'),
     send_raw('POST', _BOOKMARKS, b'{"url": NaN}', 'application/json'), send_raw('POST', _BOOKMARKS, b'{"url": 1e400}', 'application/json'),
@@ -130,7 +129,6 @@ RANGE_EDIT = Group([
     _edit_range(1, 2, {'1': {'title': 'not saved'}, '2': {'url': ''}}),
     _edit_range(3, 5, {'3': {'title': 'saved before the failure'}, '4': {'title': 't', 'url': 'http://slashdot.org'},
                        '5': {'title': 'after the failure'}}),
-    _edit_range(3, 3, {'3': {'title': 't', 'url': 'http://slashdot.org', 'tags': ['appended before the failure']}}),
     _edit_range(6, 6, {'6': {'tags': ['new'], 'del_tags': True}}), _edit_range(6, 6, {'6': {'del_tags': True}}),
     _edit_range(6, 6, {'6': {'tags': [], 'del_tags': True}}),
     _edit_range(7, 7, {'7': {'tags': ['URL', 'missing'], 'del_tags': True}}), _edit_range(8, 8, {'8': {'title': '', 'description': ''}}),
@@ -145,8 +143,13 @@ RANGE_DELETE = Group([
     send('DELETE', f'{_BOOKMARKS}/1/19'), _ALL,
 ])
 
-# buku asks on the terminal before it deletes from 0, so the tables differ on purpose afterwards.
-RANGE_FROM_ZERO = Group([send('DELETE', f'{_BOOKMARKS}/0/2')], candidate_rows='empty')
+RANGE_FROM_ZERO = Group([send('DELETE', f'{_BOOKMARKS}/0/2')])
+
+# Python stores part of these: a body in UTF-16, and tags appended before the address turns out to be taken.
+ALL_OR_NOTHING = Group([
+    send_raw('POST', _BOOKMARKS, '{"url": "https://utf16.test/"}'.encode('utf-16'), 'application/json'),
+    _edit_range(3, 3, {'3': {'title': 't', 'url': 'http://slashdot.org', 'tags': ['appended before the failure']}}),
+], candidate_rows='seed')
 
 
 def _delete_found(**fields):

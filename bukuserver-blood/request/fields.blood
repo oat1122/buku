@@ -51,11 +51,14 @@ pub fn Members.field(members: Members, name: str) -> Field {
 
 priv fn number_field(text: str) -> Field {
     if !text.contains(".") && !text.contains("e") && !text.contains("E") {
-        let whole: i64 = std.num.parse_i64(text) catch { _ => return .Unusable }
+        let whole: i64 = std.num.parse_i64(text) catch { std.Malformed { .. } | std.Overflow { .. } => return .Unusable }
         return Field.Number { text: "$whole", zero: whole == 0 }
     }
-    let real: f64 = std.num.parse_f64(text) catch { _ => return .Unusable }
+    let real: f64 = std.num.parse_f64(text) catch { std.Malformed { .. } => return .Unusable }
     if real == 0.0 { return Field.Number { text: "0.0", zero: true } }
+    if std.f64.is_infinite(real) {
+        return Field.Number { text: if real > 0.0 { "Inf" } else { "-Inf" }, zero: false }
+    }
     let shown: str = ""
     std.text.push_f64_shortest(mut shown, real)
     if !shown.contains(".") { shown.push(".0") }

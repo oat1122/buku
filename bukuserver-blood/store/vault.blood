@@ -10,7 +10,7 @@ pub linear struct Vault {
     inode: u64,
     stamp: Stamp,
     snapshot: Snapshot,
-    words: WordTable,
+    language: Language,
     /// Rows read straight from SQLite since the snapshot went stale.
     direct_reads: u64,
 }
@@ -22,7 +22,7 @@ pub fn Vault.open(path: str) -> Vault needs { std.sys.Fs } fails { StoreError } 
     let log_path: str = "$real-wal"
     let .Some(stamp) = stamp_of(real, log_path) else { fail file_gone(real) }
     let rows: Vec<Record> = read_rows(mut db) catch { e => fail sql_failed(e) }
-    Vault { db, name: path.clone(), path: real, log_path, inode: stamp.inode, stamp, snapshot: Snapshot.new(move rows), words: WordTable.new(), direct_reads: 0 }
+    Vault { db, name: path.clone(), path: real, log_path, inode: stamp.inode, stamp, snapshot: Snapshot.new(move rows), language: Language.new(), direct_reads: 0 }
 }
 
 pub fn Vault.close(move vault: Vault) needs { std.sys.Fs } {

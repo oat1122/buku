@@ -10,10 +10,10 @@ from typing import NamedTuple
 import page_server
 import seed_db
 from cases import GROUPS
-from cases.known import KNOWN, READONLY
+from cases.known import known_difference
 from cases.reads import GENERATED
 from cases.rows import SEEDS
-from servers import BLOOD, FIRST_PORT, PYTHON, WORK, Server
+from servers import BLOOD, FIRST_PORT, PYTHON, RUN, Server
 
 GENERATED_COUNT = 1000
 SHOWN = 400  # characters of each answer in a report
@@ -51,7 +51,7 @@ def judge(want, got, known=None):
     if want.status == got.status and want.location == got.location and want.body in (got.body,
                                                                                      '<not JSON>'):  # Flask's error pages are HTML
         return 'same'
-    return 'known' if known and (want.status, got.status) == known[:2] else 'different'
+    return 'known' if known and want.status in known.references and got.status == known.candidate else 'different'
 
 
 def show(title, want, got):
@@ -63,7 +63,7 @@ def main(reference, candidate, cases=GENERATED):
     counts = dict.fromkeys(('same', 'known', 'different'), 0)
     for case in cases:
         want, got = ask(reference, case), ask(candidate, case)
-        verdict = judge(want, got, KNOWN.get(case.label))
+        verdict = judge(want, got, known_difference('generated', case))
         counts[verdict] += 1
         if verdict == 'different':
             show(case.label, want, got)
@@ -72,7 +72,7 @@ def main(reference, candidate, cases=GENERATED):
 
 
 def make_seed(name):
-    target = WORK / f'cases-{name}.db'
+    target = RUN / f'cases-{name}.db'
     if name == 'generated':
         seed_db.create(target, seed_db.rows(GENERATED_COUNT))
     else:
@@ -124,7 +124,7 @@ def run_group(name, servers, *, log=None):
             if group.other_seed:
                 seed_db.create(server.db.with_name('other.db'), SEEDS[group.other_seed])
         for case in group.cases:
-            known = READONLY if name == 'readonly' and case.method != 'GET' else KNOWN.get(case.label)
+            known = known_difference(name, case)
             began = time.perf_counter()
             want = ask_server(servers[0], case)
             if log:
@@ -166,7 +166,7 @@ def parse_args():
 
 def run():
     args = parse_args()
-    WORK.mkdir(exist_ok=True)
+    RUN.mkdir(parents=True, exist_ok=True)
     servers = [Server('reference', PYTHON, port=FIRST_PORT), Server('candidate', args.candidate, port=FIRST_PORT + 1)]
     site = page_server.start()
     try:

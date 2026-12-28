@@ -34,13 +34,17 @@ _WORDS = ['test', 'TEST', 'tes', 'foo', 'foo_bar', 'foo-bar', 'foo.bar', 'bar', 
           'pass@auth.test:8080', '1', '0',
           'zzz', 'nothing matches this']
 
-_PATTERNS = ['.', '^test$', 'test$', '^test', r'\btest\b', r'\d+', r'^\d', r'[๐-๙]', r'\w+@\w+', r'(foo)[-_.]bar', r'(.)\1', r'foo(?=bar)',
-             r'foo(?!bar)', r'(?<=foo)bar',
-             r'(?P<x>o)(?P=x)', '(?i)TEST', '(?-i:TEST)', '(?s)one.line', '(?m)^line', 'line$', r'padded\Z', r'\Atest', 'a{2}', 's{2,}',
-             '[[:alpha:]]', r'\p{L}',
-             'café|cafe', 'CAFÉ', '[À-Ö]', 'straSSe', r'\u0e01', r'\N{DIGIT ONE}', r'\x41', '^$', '', '()', 'x*', '(', ')', '[', '*', '+a',
-             'a**', r'\\', '\\', '(?z)', 'a(?i)b',
-             'a,b', 'foo, bar', ',', '^,test', ',test,', '🚀', '^🚀', r'^.\s']
+_PATTERNS = [
+    # Marks are not word characters in Python
+    r'\bไทย\b', r'ภาษา\b', r'\w{4,}\W*ท', r'[ก-ฮ]\B', r'(?<=ภ)\w', r'ş$', r'line$', r'(line two\s*)$', r'(?m)one$', r'\d\Z',
+    '.', '^test$', 'test$', '^test', r'\btest\b', r'\d+', r'^\d', r'[๐-๙]', r'\w+@\w+', r'(foo)[-_.]bar', r'(.)\1', r'foo(?=bar)',
+    r'foo(?!bar)', r'(?<=foo)bar',
+    r'(?P<x>o)(?P=x)', '(?i)TEST', '(?-i:TEST)', '(?s)one.line', '(?m)^line', 'line$', r'padded\Z', r'\Atest', 'a{2}', 's{2,}',
+    '[[:alpha:]]', r'\p{L}',
+    'café|cafe', 'CAFÉ', '[À-Ö]', 'straSSe', r'\u0e01', r'\N{DIGIT ONE}', r'\x41', '^$', '', '()', 'x*', '(', ')', '[', '*', '+a',
+    'a**', r'\\', '\\', '(?z)', 'a(?i)b',
+    'a,b', 'foo, bar', ',', '^,test', ',test,', '🚀', '^🚀', r'^.\s',
+]
 
 _MIXES = [
     _find('test', 'foo'), _find('test', 'foo', all_keywords=_ON), _find('foo', 'bar', all_keywords=_ON), _find('test', 'test'),

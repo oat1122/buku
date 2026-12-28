@@ -1,7 +1,7 @@
 namespace bukuserver_blood
 
 /// Finished JSON bodies of the read endpoints, copied from the snapshot instead of built per request.
-pub service Replies {
+pub shareable service Replies {
     /// `GET /api/bookmarks/<id>`; `.None` when there is no such bookmark.
     fn one(id: i64) -> Option<Vec<u8>> fails { StoreError }
     /// `GET /api/bookmarks` without `order`.
