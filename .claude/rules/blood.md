@@ -30,7 +30,6 @@ pin ด้วย `toolchain: "0.0.23"` ใน `package.blood` · ตัวล่
 - `f()?.x() catch {}` ไม่ได้ → `f() ?? ค่าแทน` หรือ `try { } catch { }` · `err =>` พิมพ์ได้เมื่อเหลือ error ชนิดเดียว
 - option: `o ?? ค่าแทน` · `let .Some(v) = x else { return }`
 - ส่งค่าแบบมีชื่อได้เฉพาะ struct ตัวท้าย: `list("ab", offset: 5)`
-
 - เจอ error แปลก ๆ → `.claude/knowledge/blood/INDEX.md` ก่อนลองเอง
 
 ## HTTP + SQLite

@@ -9,6 +9,9 @@
 | `linear_not_consumed` ที่ `fork { … }` | `let t = fork { … }` แล้ว `defer std.tasks.Task.join_ok(move t)` |
 | `linear_not_consumed` ที่ `BoundServer` | เรียก `bind` หลังทุกคำสั่งที่ fail ได้ |
 | `bsqlite exceeds its package.blood edge` | ใส่ `bsqlite` เป็น dependency ตรง ไม่ผ่าน `sql.sqlite` |
+| `worker_violation: the worker reaches an extern service not declared shareable` | อ่านค่านั้นก่อน `provide` แล้วส่งเป็นค่า |
+| `ambiguous_provider`, `cannot pin … to a bundle` | ใช้ layer เดี่ยว เช่น `std.sys.SystemFs` แทน `std.sys.Host` |
+| `service_wiring` เมื่อ layer เรียก service ของตัวเอง | แยกเป็นฟังก์ชันธรรมดา แล้วเรียกใน `held.with` |
 
 - layer ที่รับค่า (`LiveStore(file)`) ใส่ใน `provide` ตรง ๆ ใส่ใน `bundle` ไม่ได้
 - ใช้ `std.sys.Env` ใน layer ไม่ได้ → อ่านค่าใน `main` แล้วส่งเป็นค่าให้ layer

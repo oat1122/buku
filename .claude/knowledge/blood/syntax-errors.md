@@ -9,6 +9,10 @@
 | `untyped_literal` ที่ `[-1, 0]` | ใส่ชนิดที่ตัวแรก `[-1i64, 0]` |
 | `\$ is not an escape` | ใน string เขียน `$$` |
 | `std.text.Char` จาก `u32` | `std.text.Char.check(x)` ได้ `Option` (surrogate ไม่ใช่ `Char`) |
+| `unsupported_type … labeled call argument` | ส่ง argument ตามตำแหน่ง |
+| `closure parameter 1 expects move` | `{ move row => … }` |
+| `expected std.Vec<str>, found [str; 2]` | เติม `.to_vec()` |
+| `refused … raw memory answers only a program run` ตอน `blood test` | test ใช้ `Tasks.Deterministic` จึงรันบน VM → ใช้ `std.tasks.PoolTasks` · ดูช่อง `refused=` ทุกครั้ง เพราะแปลว่าไม่ได้รัน |
 
 - `Vec.get`, `find`, `rfind` fail ด้วย `NotFound` · `get_view` ได้ `Option`
 - `str` ไม่มี `.bytes()` `.to_lower_ascii` → `s.byte(i)`, `std.bytes.of_str(s)`, `.lower()`

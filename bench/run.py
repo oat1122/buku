@@ -1,4 +1,5 @@
 """Benchmark one endpoint: run.py <endpoint> <rows>. Prints JSON; see .claude/skills/blood-bench/SKILL.md."""
+import contextlib
 import json
 import os
 import statistics
@@ -25,20 +26,20 @@ class Endpoint(NamedTuple):
 
 ENDPOINTS = {
     'bookmark': Endpoint('/api/bookmarks/{id}', 1.2),
-    'bookmarks': Endpoint('/api/bookmarks', 3),
+    'bookmarks': Endpoint('/api/bookmarks', 2),
     'range': Endpoint('/api/bookmarks/101/200', 1.2),
-    'order-netloc': Endpoint('/api/bookmarks?order=netloc', 3),
+    'order-netloc': Endpoint('/api/bookmarks?order=netloc', 2),
     'tags': Endpoint('/api/tags', 1.2),
     'tag': Endpoint('/api/tags/python', 1.2),
-    'search': Endpoint('/api/bookmarks/search?keywords=python', 3),
-    'search-rare': Endpoint('/api/bookmarks/search?keywords=zeppelin', 3),
-    'search-deep': Endpoint('/api/bookmarks/search?keywords=eppeli&deep=true', 3),
-    'search-regex': Endpoint('/api/bookmarks/search?keywords=zep%2Belin&regex=true', 3),
-    'web-list': Endpoint('/bookmark/', 3),
-    'web-tags': Endpoint('/tag/', 3),
-    'web-statistic': Endpoint('/statistic/', 3),
-    'mixed': Endpoint('/api/bookmarks/{id}', 3, reads_per_write=20),
-    'mixed-search': Endpoint('/api/bookmarks/search?keywords=zeppelin', 3, reads_per_write=20),
+    'search': Endpoint('/api/bookmarks/search?keywords=python', 2),
+    'search-rare': Endpoint('/api/bookmarks/search?keywords=zeppelin', 2),
+    'search-deep': Endpoint('/api/bookmarks/search?keywords=eppeli&deep=true', 2),
+    'search-regex': Endpoint('/api/bookmarks/search?keywords=zep%2Belin&regex=true', 2),
+    'web-list': Endpoint('/bookmark/', 2),
+    'web-tags': Endpoint('/tag/', 2),
+    'web-statistic': Endpoint('/statistic/', 2),
+    'mixed': Endpoint('/api/bookmarks/{id}', 2, reads_per_write=20),
+    'mixed-search': Endpoint('/api/bookmarks/search?keywords=zeppelin', 2, reads_per_write=20),
 }
 
 
@@ -84,7 +85,8 @@ def body_bytes(server, path):
 
 def has_same_answers(servers, endpoint, rows):
     cases = [*GENERATED, *(Case('GET', endpoint.path.replace('{id}', str(i))) for i in (1, rows // 2, rows))]
-    return not compare.main(*(server.url for server in servers.values()), cases)
+    with contextlib.redirect_stdout(sys.stderr):
+        return not compare.main(*(server.url for server in servers.values()), cases)
 
 
 def main(name, rows):

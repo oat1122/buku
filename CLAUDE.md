@@ -3,8 +3,8 @@
 CLI จัดการ bookmark (`buku.py`) กับเว็บ UI/API (`bukuserver/`) เป็น fork ของ jarun/buku · Python `>=3.10`
 `origin` = oat1122/buku · `upstream` = jarun/buku: ห้ามให้ `CLAUDE.md`, `.claude/`, `.serena/`, `bench/`, `bukuserver-blood/` ติดไปใน PR ที่ส่ง upstream
 
-**เป้าหมายของ fork**: ลองเล่นภาษา [Blood](https://blood-lang.org/) โดยพอร์ต REST API ของ `bukuserver/` แล้ววัดความเร็วเทียบกับ Python
-- โค้ด Blood อยู่ที่ `bukuserver-blood/` (เสร็จแล้ว: `GET /api/bookmarks/<id>`, `GET /api/bookmarks`) · `buku.py` กับ `bukuserver/` เป็นตัวอ้างอิง ห้ามแก้เพื่อการวัด
+**เป้าหมายของ fork**: ลองเล่นภาษา [Blood](https://blood-lang.org/) โดยพอร์ต `bukuserver/` ทั้งตัว แล้ววัดความเร็วเทียบกับ Python
+- โค้ด Blood อยู่ที่ `bukuserver-blood/` (ครบทั้ง REST API และหน้าเว็บ วิธีเปิดอยู่ใน `README.md`) · `buku.py` กับ `bukuserver/` เป็นตัวอ้างอิง ห้ามแก้เพื่อการวัด
 - พอร์ตหรือวัดความเร็ว → ทำตามสกิล `blood-bench` (`.claude/skills/blood-bench/SKILL.md`)
 - **งาน Blood (build, test, วัดความเร็ว) รันบนเครื่องนี้ ไม่ใช้ Colab** (user 2026-12-28) เป็นข้อยกเว้นจากกฎ global · test ฝั่ง Python ของ buku ยังรันบน Colab
 - **ทดสอบเสร็จทุกครั้งต้องเขียนผลและปัญหาที่เจอ** ลง `bench/results/` แม้รอบนั้นจะพัง
