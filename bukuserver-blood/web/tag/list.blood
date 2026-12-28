@@ -45,10 +45,7 @@ pub fn refresh_tags(visit: Visit) -> http.Response {
 
 /// Tags with their usage; the empty name stands for the bookmarks without tags.
 priv fn tag_rows(state: ListState, kinds: [FilterKind]) -> Vec<(str, u64)> needs { Store } fails { StoreError } {
-    let untagged: u64 = 0
-    for row in Store.all([])? {
-        if split_tags(row.tags).is_empty() { untagged = untagged + 1 }
-    }
+    let untagged: u64 = Store.untagged()?
     let rows: Vec<(str, u64)> = if untagged == 0 { [] } else { [("", untagged)] }
     rows.append_cloned([(name.clone(), count) for (name, count) in Store.tag_counts()? if !name.is_empty()])
     filter_tags(mut rows, state.active, kinds)

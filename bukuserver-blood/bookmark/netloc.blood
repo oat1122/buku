@@ -60,6 +60,7 @@ priv fn starts_with_port(path: str) -> bool {
 priv const DISGUISED_MARKS: str = "⁇⁈⁉℀℁℅℆⩴︓︖﹕﹖﹟﹫＃／：？＠";
 
 priv fn has_disguised_mark(netloc: str) -> bool {
+    if netloc.is_ascii() { return false }
     for c in netloc.chars() {
         for mark in DISGUISED_MARKS.chars() { if c == mark { return true } }
     }

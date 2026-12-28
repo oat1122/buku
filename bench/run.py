@@ -34,6 +34,9 @@ ENDPOINTS = {
     'search-rare': Endpoint('/api/bookmarks/search?keywords=zeppelin', 3),
     'search-deep': Endpoint('/api/bookmarks/search?keywords=eppeli&deep=true', 3),
     'search-regex': Endpoint('/api/bookmarks/search?keywords=zep%2Belin&regex=true', 3),
+    'web-list': Endpoint('/bookmark/', 3),
+    'web-tags': Endpoint('/tag/', 3),
+    'web-statistic': Endpoint('/statistic/', 3),
     'mixed': Endpoint('/api/bookmarks/{id}', 3, reads_per_write=20),
     'mixed-search': Endpoint('/api/bookmarks/search?keywords=zeppelin', 3, reads_per_write=20),
 }

@@ -49,12 +49,17 @@ pub enum StoreError {
 /// writes made by other programs. Deleting shifts every later id down, like `retain_order=True`.
 pub shareable service Store {
     fn all(order: Vec<str>) -> Vec<Record> fails { StoreError }
+    /// The bookmarks from position `from` up to `to` of `all(order)`, as far as they exist.
+    fn page(order: Vec<str>, from: u64, to: u64) -> Vec<Record> fails { StoreError }
+    fn count() -> u64 fails { StoreError }
     fn search(query: SearchQuery) -> Vec<Record> fails { StoreError }
     fn by_id(id: i64) -> Option<Record> fails { StoreError }
     fn id_of(url: str) -> Option<i64> fails { StoreError }
     fn max_id() -> i64 fails { StoreError }
     /// Every tag with the number of bookmarks that use it, sorted by name.
     fn tag_counts() -> Vec<(str, u64)> fails { StoreError }
+    /// The number of bookmarks without tags.
+    fn untagged() -> u64 fails { StoreError }
 
     /// `tags` are names; the result is the new id.
     fn insert(url: str, title: str, tags: Vec<str>, desc: str) -> i64 fails { StoreError }

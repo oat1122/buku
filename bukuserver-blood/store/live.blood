@@ -16,7 +16,8 @@ pub layer LiveStore(file: str): Store, Replies needs { std.sys.Fs } fails { Stor
     fn ordered(order: Vec<str>) -> Vec<u8> fails { StoreError } {
         vault.with { mut v =>
             v.refresh()?
-            v.snapshot.list_body(ordered_positions(v.snapshot.rows, order_keys(order)))
+            let positions: Vec<u64> = v.snapshot.ordered(order)
+            v.snapshot.list_body(positions)
         }
     }
     fn found(query: SearchQuery) -> Vec<u8> fails { StoreError } {
@@ -50,7 +51,21 @@ pub layer LiveStore(file: str): Store, Replies needs { std.sys.Fs } fails { Stor
     fn all(order: Vec<str>) -> Vec<Record> fails { StoreError } {
         vault.with { mut v =>
             v.refresh()?
-            v.snapshot.pick(ordered_positions(v.snapshot.rows, order_keys(order)))
+            let positions: Vec<u64> = v.snapshot.ordered(order)
+            v.snapshot.pick(positions)
+        }
+    }
+    fn page(order: Vec<str>, from: u64, to: u64) -> Vec<Record> fails { StoreError } {
+        vault.with { mut v =>
+            v.refresh()?
+            let positions: Vec<u64> = v.snapshot.ordered(order)
+            v.snapshot.pick(positions.slice(std.num.min(from, positions.len()), std.num.min(to, positions.len())))
+        }
+    }
+    fn count() -> u64 fails { StoreError } {
+        vault.with { mut v =>
+            v.refresh()?
+            v.snapshot.rows.len()
         }
     }
     fn search(query: SearchQuery) -> Vec<Record> fails { StoreError } {
@@ -78,6 +93,12 @@ pub layer LiveStore(file: str): Store, Replies needs { std.sys.Fs } fails { Stor
         vault.with { mut v =>
             v.refresh()?
             v.snapshot.with_tags { index => index.counts.clone() }
+        }
+    }
+    fn untagged() -> u64 fails { StoreError } {
+        vault.with { mut v =>
+            v.refresh()?
+            v.snapshot.with_tags { index => index.untagged }
         }
     }
 
@@ -132,7 +153,7 @@ priv fn reorder_rows(mut db: bsqlite.Database, order: Vec<str>) needs { std.sys.
     db.transaction_immediate { mut tx =>
         let rows: Vec<Record> = read_rows(mut tx)?
         let ids: Vec<i64> = Vec.with_capacity(rows.len())
-        for at in ordered_positions(rows, order_keys(order)) { ids.push(rows[at].id) }
+        for at in ordered_positions(rows, order_keys(order), mut ColumnRanks {}) { ids.push(rows[at].id) }
         renumber_rows(mut tx, ids)?
     }?
 }

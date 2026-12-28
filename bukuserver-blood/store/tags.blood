@@ -5,16 +5,23 @@ pub struct TagIndex {
     uses: Map<str, u64>,
     /// Sorted by name.
     counts: Vec<(str, u64)>,
+    /// Bookmarks without tags.
+    untagged: u64,
     /// Body of `GET /api/tags`.
     body: Vec<u8>,
 }
 
 pub fn TagIndex.new(rows: Vec<Record>) -> TagIndex {
     let uses: Map<str, u64> = Map.new()
+    let untagged: u64 = 0
     for i in 0..rows.len() {
+        let has_tags: bool = false
         for tag in rows[i].tags.split(",") {
-            if !tag.is_empty() { uses.insert(tag.clone(), (uses.get(tag) ?? 0) + 1) }
+            if tag.is_empty() { continue }
+            has_tags = true
+            uses.insert(tag.clone(), (uses.get(tag) ?? 0) + 1)
         }
+        if !has_tags { untagged += 1 }
     }
     let counts: Vec<(str, u64)> = uses.entries()
     counts.sort_by { (a: (str, u64), b: (str, u64)) -> Ordering => std.text.cmp(a.0, b.0) }
@@ -26,5 +33,5 @@ pub fn TagIndex.new(rows: Vec<Record>) -> TagIndex {
         std.json.push_str(mut body, counts[i].0)
     }
     body.push_str("]}")
-    TagIndex { uses, counts, body: body.into_vec() }
+    TagIndex { uses, counts, untagged, body: body.into_vec() }
 }

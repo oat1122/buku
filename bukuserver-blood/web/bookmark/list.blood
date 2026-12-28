@@ -5,11 +5,10 @@ pub const BOOKMARK_STYLE: str = "bukuserver/css/bookmark.css"
 pub fn bookmark_list(mut visit: Visit) -> http.Response needs { Store, std.sys.Random } fails { StoreError, std.os.Errno } {
     let kinds: Vec<FilterKind> = bookmark_filters()
     let state: ListState = read_list_state(mut visit, kinds)
-    let rows: Vec<Record> = bookmark_rows(mut visit, state.active, kinds)?
-    let (from, to) = page_range(state, rows.len())
+    let page: RowPage = bookmark_page(mut visit, state, kinds)?
     let list = ListRows {
-        count: rows.len(),
-        is_empty_page: from == to,
+        count: page.count,
+        is_empty_page: page.rows.is_empty(),
         return_url: list_url(visit, .Bookmarks, state, kinds),
         csrf: csrf_token(mut visit.session)?,
         can_swap: !visit.config.readonly && !visit.args.any({ pair => is_filter_name(pair.0) }),
@@ -19,12 +18,12 @@ pub fn bookmark_list(mut visit: Visit) -> http.Response needs { Store, std.sys.R
   <thead>
     <tr><th>&nbsp;</th><th class="column-header col-entry">Entry</th></tr>
   </thead>
-  ${html.each([i for i in from..to], { i => bookmark_row(visit, rows[i], list) })}
+  ${html.each(page.rows, { row => bookmark_row(visit, row, list) })}
   ${html.when(list.is_empty_page) { empty_list() }}
 </table>
 """
     let frame = ListFrame {
-        tab: .Bookmarks, state, kinds, count: rows.len(), table,
+        tab: .Bookmarks, state, kinds, count: page.count, table,
         tabs: bookmark_tabs(visit, list),
         after_table: modal_window(),
         styles: [BOOKMARK_STYLE.clone()],
@@ -36,8 +35,8 @@ pub fn bookmark_list(mut visit: Visit) -> http.Response needs { Store, std.sys.R
 pub fn bookmark_last_page(mut visit: Visit) -> http.Response needs { Store } fails { StoreError } {
     let kinds: Vec<FilterKind> = bookmark_filters()
     let state: ListState = read_list_state(mut visit, kinds)
-    let rows: Vec<Record> = bookmark_rows(mut visit, state.active, kinds)?
-    redirect_page(last_page_url(visit, state, rows.len()))
+    let count: u64 = bookmark_page(mut visit, state, kinds)?.count
+    redirect_page(last_page_url(visit, state, count))
 }
 
 pub fn empty_list() -> html.Html {

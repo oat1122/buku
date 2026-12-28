@@ -5,11 +5,11 @@ priv layer FakeStore(move start: Vec<Record>): Store {
     let held: std.sync.Mutex<Vec<Record>> = std.sync.Mutex.new(move start)
     defer forget_rows(move held)
 
-    fn all(order: Vec<str>) -> Vec<Record> fails { StoreError } {
-        let rows: Vec<Record> = held.with { mut rows => rows.clone() }
-        if order.get_cloned(0) == .Some("-title") { rows.sort_by({ a, b => (b.title.clone() ?? "").cmp(a.title.clone() ?? "") }) }
-        rows
+    fn all(order: Vec<str>) -> Vec<Record> fails { StoreError } { held.with { mut rows => sorted_rows(rows, order) } }
+    fn page(order: Vec<str>, from: u64, to: u64) -> Vec<Record> fails { StoreError } {
+        held.with { mut rows => sorted_rows(rows, order).slice(from, to) }
     }
+    fn count() -> u64 fails { StoreError } { held.with { mut rows => rows.len() } }
     fn search(query: SearchQuery) -> Vec<Record> fails { StoreError } {
         let wanted: str = query.keywords[0].clone()
         if query.regex && wanted == "(" { fail .BadPattern { pattern: wanted } }
@@ -23,6 +23,7 @@ priv layer FakeStore(move start: Vec<Record>): Store {
     }
     fn max_id() -> i64 fails { StoreError } { held.with { mut rows => rows.len().to_i64() } }
     fn tag_counts() -> Vec<(str, u64)> fails { StoreError } { held.with { mut rows => count_tags(rows) } }
+    fn untagged() -> u64 fails { StoreError } { held.with { mut rows => [row.id for row in rows if split_tags(row.tags).is_empty()].len() } }
     fn insert(url: str, title: str, tags: Vec<str>, desc: str) -> i64 fails { StoreError } {
         held.with { mut rows =>
             let id: i64 = rows.len().to_i64() + 1
@@ -86,6 +87,12 @@ priv layer FakeStore(move start: Vec<Record>): Store {
 }
 
 priv fn forget_rows(move held: std.sync.Mutex<Vec<Record>>) { let _ = std.sync.Mutex.into_inner(move held) }
+
+priv fn sorted_rows(rows: Vec<Record>, order: Vec<str>) -> Vec<Record> {
+    let sorted: Vec<Record> = rows.clone()
+    if order.get_cloned(0) == .Some("-title") { sorted.sort_by({ a, b => (b.title.clone() ?? "").cmp(a.title.clone() ?? "") }) }
+    sorted
+}
 
 priv fn count_tags(rows: [Record]) -> Vec<(str, u64)> {
     let counts: Vec<(str, u64)> = []

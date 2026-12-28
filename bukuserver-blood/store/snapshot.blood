@@ -12,6 +12,7 @@ pub struct Snapshot {
     /// Built on first use.
     texts: Option<SearchTexts> = .None,
     tags: Option<TagIndex> = .None,
+    ranks: ColumnRanks = ColumnRanks {},
 }
 
 pub fn Snapshot.new(move rows: Vec<Record>) -> Snapshot {
@@ -123,6 +124,11 @@ pub fn record_body(row: Record) -> Vec<u8> {
 
 pub fn Snapshot.last_id(snapshot: Snapshot) -> i64 {
     if snapshot.rows.is_empty() { 0 } else { snapshot.rows[snapshot.rows.len() - 1].id }
+}
+
+/// Positions in `rows` in the order that these field names ask for.
+pub fn Snapshot.ordered(mut snapshot: Snapshot, order: Vec<str>) -> Vec<u64> {
+    ordered_positions(snapshot.rows, order_keys(order), mut snapshot.ranks)
 }
 
 pub fn Snapshot.pick(snapshot: Snapshot, positions: Vec<u64>) -> Vec<Record> {

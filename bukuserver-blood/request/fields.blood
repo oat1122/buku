@@ -22,7 +22,7 @@ pub fn Members.of(value: std.json.Value) -> Members fails { Refusal } {
     let usable: bool = match value {
         .Object { .. } | .Null => true,
         .List { items } => items.len() == 0,
-        .Str { value } => value.is_empty(),
+        .Str { value: text } => text.is_empty(),
         .Bool { .. } | .Number { .. } => false,
     }
     if !usable { fail Refusal.WrongShape }

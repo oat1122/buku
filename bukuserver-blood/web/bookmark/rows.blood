@@ -1,5 +1,20 @@
 namespace bukuserver_blood
 
+/// The bookmarks on one page of a list, and how many the whole list has.
+pub struct RowPage { count: u64, rows: Vec<Record> }
+
+pub fn bookmark_page(mut visit: Visit, state: ListState, kinds: [FilterKind]) -> RowPage needs { Store } fails { StoreError } {
+    let selects: bool = state.active.any({ filter => !(kinds[filter.index].rule is .OrderBy | .OrderWithTag { .. }) })
+    if !selects {
+        let count: u64 = Store.count()?
+        let (from, to) = page_range(state, count)
+        return RowPage { count, rows: Store.page(bookmark_order(state.active, kinds), from, to)? }
+    }
+    let rows: Vec<Record> = bookmark_rows(mut visit, state.active, kinds)?
+    let (from, to) = page_range(state, rows.len())
+    RowPage { count: rows.len(), rows: rows.slice(from, to) }
+}
+
 /// The bookmarks that the filters select, in the order they ask for. An unusable search shows a message and no rows.
 pub fn bookmark_rows(mut visit: Visit, active: [ActiveFilter], kinds: [FilterKind]) -> Vec<Record>
     needs { Store }

@@ -20,7 +20,7 @@ pub fn find_rows(mut snapshot: Snapshot, query: SearchQuery, language: Language)
         }
     }
     if clauses.is_empty() { return [] }
-    let order: Vec<u64> = ordered_positions(snapshot.rows, order_keys(query.order))
+    let order: Vec<u64> = snapshot.ordered(query.order)
     let strict: bool = query.all_keywords && !query.regex
     if strict && query.keywords.len() == 1 {
         if query.keywords[0] == "blank" { return order.filter { at => is_blank(snapshot.rows[at]) } }

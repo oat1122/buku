@@ -37,6 +37,9 @@ priv layer RefreshRows(move start: Vec<Record>): Store {
     fn delete(_ids: Vec<i64>) -> u64 fails { StoreError } { 0 }
     fn max_id() -> i64 fails { StoreError } { 0 }
     fn tag_counts() -> Vec<(str, u64)> fails { StoreError } { [] }
+    fn untagged() -> u64 fails { StoreError } { 0 }
+    fn page(_order: Vec<str>, _from: u64, _to: u64) -> Vec<Record> fails { StoreError } { [] }
+    fn count() -> u64 fails { StoreError } { 0 }
     fn insert(_url: str, _title: str, _tags: Vec<str>, _desc: str) -> i64 fails { StoreError } { 0 }
     fn clear() fails { StoreError } { () }
     fn swap(_first: i64, _second: i64) -> bool fails { StoreError } { false }
