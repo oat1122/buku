@@ -1,0 +1,97 @@
+namespace bukuserver_blood
+
+@derive(std.Json)
+priv struct PageReply {
+    status: i64,
+    message: str,
+    url: str,
+    title: str,
+    desc: str,
+    keywords: str,
+    mime: bool,
+    bad: bool,
+    fetch_status: Option<i64>,
+}
+
+/// The key names are those of handle_network() in bukuserver/api.py.
+@derive(std.Json)
+priv struct NetworkReply {
+    status: i64,
+    message: str,
+    title: str,
+    description: str,
+    tags: str,
+    @std.Json(rename: "recognized mime") mime: i64,
+    @std.Json(rename: "bad url") bad: i64,
+}
+
+@derive(std.Json)
+priv struct RefreshReply { status: i64, message: str }
+
+@derive(std.Json)
+priv struct UrlErrors { url: Vec<str> }
+
+@derive(std.Json)
+priv struct UrlErrorsReply { status: i64, message: str, errors: UrlErrors }
+
+/// `POST /api/fetch_data`
+pub fn fetch_data_reply(form_body: [u8]) -> http.Response needs { Fetch, Settings } {
+    let .Some(asked) = form_url(form_body) else { return missing_url() }
+    let Page { url, title, desc, keywords, mime, bad, status } = Fetch.page(asked, FetchOptions { permit_ip: Settings.config().fetch_by_ip })
+    http.Response.json(200, PageReply { status: 0, message: "Success.", url, title, desc, keywords, mime, bad, fetch_status: status })
+}
+
+/// `POST /api/network_handle`
+pub fn network_handle_reply(form_body: [u8]) -> http.Response needs { Fetch, Settings } {
+    let .Some(asked) = form_url(form_body) else { return missing_url() }
+    let page: Page = Fetch.page(asked, FetchOptions { permit_ip: Settings.config().fetch_by_ip })
+    http.Response.json(200, NetworkReply {
+        status: 0,
+        message: "Success.",
+        title: page.title.clone(),
+        description: page.desc.clone(),
+        tags: page.keywords.clone(),
+        mime: if page.mime { 1 } else { 0 },
+        bad: if page.bad { 1 } else { 0 },
+    })
+}
+
+/// `POST /api/bookmarks/refresh` and `POST /api/bookmarks/<id>/refresh`; id 0 means all, as in Python.
+/// Like bukuserver, this fetches bare IP hosts whatever BUKUSERVER_FETCH_BY_IP says.
+pub fn refresh_reply(id: Option<i64>, form_body: [u8]) -> http.Response
+    needs { Store, Fetch, std.tasks.Tasks }
+    fails { StoreError }
+{
+    let ids: Vec<i64> = if id is .Some(number) && number != 0 { [number] } else { [] }
+    for number in ids {
+        if Store.by_id(number)? is .None { return http.Response.json(404, RefreshReply { status: 1, message: "Bookmark not found." }) }
+    }
+    if refresh_bookmarks(ids, thread_count(form_body), true)? {
+        http.Response.json(200, RefreshReply { status: 0, message: "Success." })
+    } else {
+        http.Response.json(409, RefreshReply { status: 1, message: "Failure." })
+    }
+}
+
+priv fn form_field(form_body: [u8], name: str) -> Option<str> {
+    http.Form.get_cloned(http.Form.parse(std.text.from_utf8_lossy(form_body)), name)
+}
+
+priv fn form_url(form_body: [u8]) -> Option<str> {
+    let .Some(url) = form_field(form_body, "url") else { return .None }
+    if url.trim().is_empty() { .None } else { .Some(url) }
+}
+
+/// 4 when absent or not a number; a negative count starts no thread.
+priv fn thread_count(form_body: [u8]) -> u64 {
+    let count: i64 = std.num.parse_i64((form_field(form_body, "threads") ?? "").trim()) catch { std.Malformed { .. } | std.Overflow => return 4 }
+    std.num.max<i64>(count, 0).to_u64()
+}
+
+priv fn missing_url() -> http.Response {
+    http.Response.json(422, UrlErrorsReply {
+        status: 1,
+        message: "Input data not valid.",
+        errors: UrlErrors { url: ["This field is required."] },
+    })
+}

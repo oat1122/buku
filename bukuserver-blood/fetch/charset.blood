@@ -1,0 +1,140 @@
+namespace bukuserver_blood
+
+/// The charset a page declares, in the order buku uses: XML declaration or `<meta>`, then the
+/// Content-Type header. Empty when there is none.
+pub fn declared_charset(body: [u8], content_type: str) -> str {
+    let start: str = ascii_view(body, 1024)
+    let in_page: str = xml_encoding(start) ?? meta_charset(ascii_view(body, meta_window(body.len))) ?? ""
+    if in_page.is_empty() { header_charset(content_type) } else { in_page.lower() }
+}
+
+/// Undecodable bytes become U+FFFD; `.None` for a charset this server does not know.
+pub fn decode_body(body: [u8], charset: str) -> Option<str> {
+    match charset_key(charset) {
+        "" | "utf8" => .Some(std.text.from_utf8_lossy(body)),
+        "iso88591" | "latin1" | "windows1252" | "cp1252" => .Some(std.text.from_windows_1252(body)),
+        "tis620" | "iso885911" | "windows874" | "cp874" => .Some(decode_bytes(body, { byte => thai_scalar(byte) })),
+        "ascii" | "usascii" => .Some(decode_bytes(body, { _ => REPLACEMENT })),
+        _ => .None,
+    }
+}
+
+priv const REPLACEMENT: u32 = 0xfffd
+
+/// EncodingDetector looks for `<meta>` in the first 2048 bytes or 5% of the page.
+priv fn meta_window(size: u64) -> u64 { std.num.max<u64>(2048, size / 20) }
+
+/// Every byte becomes one character, so the ASCII parts can be searched as text.
+priv fn ascii_view(body: [u8], limit: u64) -> str {
+    std.text.from_windows_1252(body[0..std.num.min<u64>(limit, body.len)])
+}
+
+/// `^\s*<\?.*encoding=['"](.*?)['"].*\?>`: the last match on the first line.
+priv fn xml_encoding(start: str) -> Option<str> {
+    let open: u64 = std.text.skip_bytes(start, 0, { c => is_padding(c) })
+    if !start[open..start.len()].starts_with("<?") { return .None }
+    let line: str = start[open..std.text.skip_bytes(start, open, { c => c != '\n' })].clone()
+    let close: u64 = line.rfind("?>") catch { NotFound {} => return .None }
+    let found: Option<str> = .None
+    let at: u64 = 0
+    while next_fold(line, "encoding=", at) is .Some(hit) {
+        at = hit + 9
+        if at < line.len() && is_quote(line.byte(at)) {
+            let stop: u64 = std.text.skip_bytes(line, at + 1, { c => !is_quote(c) })
+            if stop < close { found = .Some(line[at + 1..stop].clone()) }
+        }
+    }
+    found
+}
+
+/// `<\s*meta[^>]+charset\s*=\s*["']?([^>]*?)[ /;'">]`: the first tag with a match.
+priv fn meta_charset(start: str) -> Option<str> {
+    let at: u64 = 0
+    while next_fold(start, "<", at) is .Some(open) {
+        let name: u64 = std.text.skip_bytes(start, open + 1, { c => is_padding(c) })
+        at = open + 1
+        if next_fold(start[name..std.num.min<u64>(name + 4, start.len())], "meta", 0) is .Some(_) {
+            let end: u64 = std.text.skip_bytes(start, name + 4, { c => c != '>' })
+            let tag: str = start[name + 4..std.num.min<u64>(end + 1, start.len())].clone()
+            if last_charset(tag) is .Some(found) { return .Some(found) }
+            at = end
+        }
+    }
+    .None
+}
+
+/// `stop` is kept between matches: a hostile tag can hold thousands of unfinished ones.
+priv fn last_charset(tag: str) -> Option<str> {
+    let found: Option<str> = .None
+    let stop: u64 = 0
+    let at: u64 = 1
+    while next_fold(tag, "charset", at) is .Some(hit) {
+        at = hit + 7
+        let equals: u64 = std.text.skip_bytes(tag, at, { c => is_padding(c) })
+        if equals < tag.len() && tag.byte(equals) == '=' {
+            let value: u64 = std.text.skip_bytes(tag, equals + 1, { c => is_padding(c) })
+            let quoted: bool = value < tag.len() && is_quote(tag.byte(value))
+            if quoted { value += 1 }
+            if stop < value { stop = std.text.skip_bytes(tag, value, { c => !ends_charset(c) }) }
+            if stop < tag.len() { found = .Some(tag[value..stop].clone()) } else if quoted { found = .Some("") }
+        }
+    }
+    found
+}
+
+priv fn header_charset(content_type: str) -> str {
+    for part in content_type.split(";") {
+        let equals: u64 = part.find("=") catch { NotFound {} => continue }
+        if part[0..equals].trim().lower() == "charset" {
+            return part[equals + 1..part.len()].trim().replace("\"", "").replace("'", "").lower()
+        }
+    }
+    ""
+}
+
+/// "UTF-8", "utf_8" and "utf8;" all name the same charset for Python.
+priv fn charset_key(charset: str) -> str {
+    let key: str = ""
+    for i in 0..charset.len() {
+        let byte: u8 = std.text.ascii_lower(charset.byte(i))
+        if std.text.is_ascii_alnum(byte) { key.push(std.text.from_scalar(byte.to_u32())) }
+    }
+    key
+}
+
+priv fn decode_bytes(body: [u8], high: u8 -> u32) -> str {
+    let out: str = std.text.with_capacity(body.len)
+    for i in 0..body.len {
+        let byte: u8 = body[i]
+        out.push(std.text.from_scalar(if byte < 128 { byte.to_u32() } else { high(byte) }))
+    }
+    out
+}
+
+/// windows-874, which browsers use for TIS-620 as well.
+priv fn thai_scalar(byte: u8) -> u32 {
+    match byte {
+        0x80 => 0x20ac,
+        0x85 => 0x2026,
+        0x91 => 0x2018,
+        0x92 => 0x2019,
+        0x93 => 0x201c,
+        0x94 => 0x201d,
+        0x95 => 0x2022,
+        0x96 => 0x2013,
+        0x97 => 0x2014,
+        0xa0 => 0xa0,
+        _ => if (byte >= 0xa1 && byte <= 0xda) || (byte >= 0xdf && byte <= 0xfb) { byte.to_u32() - 0xa0 + 0xe00 } else { REPLACEMENT },
+    }
+}
+
+priv fn next_fold(text: str, needle: str, from: u64) -> Option<u64> {
+    let hit: u64 = std.text.find_fold_from(text, needle, from) catch { NotFound {} => return .None }
+    .Some(hit)
+}
+
+priv fn is_padding(c: u8) -> bool { c == ' ' || (c >= 9 && c <= 13) }
+
+priv fn is_quote(c: u8) -> bool { c == '"' || c == '\'' }
+
+priv fn ends_charset(c: u8) -> bool { c == ' ' || c == '/' || c == ';' || c == '>' || is_quote(c) }

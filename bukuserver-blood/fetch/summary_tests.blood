@@ -1,0 +1,66 @@
+namespace bukuserver_blood
+
+/// Expected values come from buku.parse_decoded_page().
+test "title rules" {
+    assert summarize("<title>One</title><title>Two</title>") == (Summary { title: "One" })
+    assert summarize("<title>\n  Two \n lines\t\tand\u{a0}\u{a0}gaps </title>") == (Summary { title: "Two lines and gaps" })
+    assert summarize("<TITLE lang=en>Up &amp; &lt;b&gt; &eacute; &#3585; &notit;</TITLE >") == (Summary { title: "Up & <b> é ก ¬it;" })
+    assert summarize("<title></title><title>later</title>") == (Summary {})
+    assert summarize("<title>never closed <b>bold</b>") == (Summary { title: "never closed <b>bold</b>" })
+    assert summarize("<body><p>no title") == (Summary {})
+    assert summarize("") == (Summary {})
+    assert summarize("<!-- <title>hidden</title> --><title>shown</title>") == (Summary { title: "shown" })
+    assert summarize("<!--><title>after empty comment</title>") == (Summary { title: "after empty comment" })
+    assert summarize("<script>var a = '<title>no</title>'</script><title>yes</title>") == (Summary { title: "yes" })
+    assert summarize("<style><title>no</title></style><textarea><title>no</title></textarea><title>yes</title>") == (Summary { title: "yes" })
+    assert summarize("<title>a</titlex>b</title>") == (Summary { title: "a</titlex>b" })
+    assert summarize("<title\n>x</title\n>") == (Summary { title: "x" })
+    assert summarize("<title>a\r\nb\rc</title>") == (Summary { title: "a b c" })
+    assert summarize("<html><head><title>x</title><title>") == (Summary { title: "x" })
+    assert summarize("< title>no</ title>") == (Summary {})
+    assert summarize("<p title='<title>no</title>'>x</p><title>yes</title>") == (Summary { title: "yes" })
+    assert summarize("<title>ภาษาไทย – “quoted”</title>") == (Summary { title: "ภาษาไทย – “quoted”" })
+    assert summarize("<?php echo '<title>x</title>' ?><title>y</title>") == (Summary { title: "y" })
+    assert summarize("<!doctype html><noscript><title>n</title></noscript>") == (Summary { title: "n" })
+    assert summarize("<title>\u{1c} a \u{1c}\u{1c} b</title>") == (Summary { title: "a b" })
+    assert summarize("<title") == (Summary {})
+    assert summarize("<title a='") == (Summary {})
+    assert summarize("<") == (Summary {})
+}
+
+test "description rules" {
+    assert summarize("<meta name=description content='plain'>") == (Summary { desc: "plain" })
+    assert summarize("<meta content=\"first\" name='description'><meta name=description content=second>") == (Summary { desc: "first" })
+    assert summarize("<meta property='og:description' content='og'><meta name='description' content='plain'>") == (Summary { desc: "plain" })
+    assert summarize("<meta name='og:description' content='by name'><meta property='og:description' content='by property'>") == (Summary { desc: "by name" })
+    assert summarize("<meta name='Description' content='capital'><meta property=description content=prop>") == (Summary { desc: "capital" })
+    assert summarize("<meta name='DESCRIPTION' content='x'>") == (Summary {})
+    assert summarize("<meta name=description><meta property='og:description' content='og'>") == (Summary {})
+    assert summarize("<meta name=description content=''><meta property='og:description' content='og'>") == (Summary {})
+    assert summarize("<meta name=description content=' a\n\n b\nc &amp; &copy=1 &quot;q&quot; '/>") == (Summary { desc: "a b\nc & &copy=1 \"q\"" })
+    assert summarize("<META NAME=description CONTENT=no/quotes>") == (Summary { desc: "no/quotes" })
+    assert summarize("<meta name=description content='a' content='b'>") == (Summary { desc: "a" })
+    assert summarize("<meta name=description content='unterminated") == (Summary {})
+    assert summarize("<meta/name=description/content=slashes>") == (Summary {})
+    assert summarize("<meta name = description content = spaced >") == (Summary { desc: "spaced" })
+    assert summarize("<meta name=\"description\"content=\"glued\">") == (Summary { desc: "glued" })
+    assert summarize("<noscript><meta name=description content=noscript></noscript>") == (Summary { desc: "noscript" })
+    assert summarize("<body><div><meta name=description content='in body'></div>") == (Summary { desc: "in body" })
+    assert summarize("<meta name=' description' content=x>") == (Summary {})
+}
+
+test "keyword rules" {
+    assert summarize("<meta name=keywords content='b, a ,c'>") == (Summary { keywords: "b,a,c" })
+    assert summarize("<meta name=Keywords content=',a,,b,'>") == (Summary { keywords: "a,,b" })
+    assert summarize("<meta name=keywords content='one two three four five'>") == (Summary { desc: "* one two three four five" })
+    assert summarize("<title>one two three four</title><meta name=keywords content='one two three four'>") == (Summary { title: "one two three four" })
+    assert summarize("<meta name=description content='about'><meta name=keywords content='this is a long sentence'>") == (Summary { desc: "about\n## this is a long sentence" })
+    assert summarize("<meta name=description content='same four words here'><meta name=keywords content='same four words here'>") == (Summary { desc: "same four words here" })
+    assert summarize("<meta name=keywords content='one two three, four five six'>") == (Summary { keywords: "one two three,four five six" })
+    assert summarize("<meta name=keywords content='a\n,\nb\nc'>") == (Summary { keywords: "a,b c" })
+    assert summarize("<meta name=keywords>") == (Summary {})
+    assert summarize("<meta name=keywords content='   '>") == (Summary {})
+    assert summarize("<meta name=keywords content=','>") == (Summary {})
+    assert summarize("<meta property=keywords content=a>") == (Summary {})
+}
+

@@ -1,0 +1,131 @@
+namespace bukuserver_blood
+
+/// For `http.Client.Reactor`. Like buku, plain http and private addresses are allowed.
+/// Connections are not kept between pages.
+pub fn web_transport() -> http.ClientReactorConfig {
+    http.ClientReactorConfig { allow_http: true, allow_private_ips: true, max_idle_per_host: 0 }
+}
+
+/// For `http.Client.DecompressWith`. Unlike buku this does not offer deflate: some servers send it
+/// without the zlib header, which the layer refuses.
+pub fn web_encodings() -> http.DecompressConfig {
+    http.DecompressConfig { max_bytes: PAGE_LIMIT + READ_STEP, encodings: .gzip_only() }
+}
+
+/// Port of buku.fetch_data() over any `http.Client`. `proxy` is the value of `https_proxy`: the client
+/// cannot use one, so nothing is fetched rather than connecting behind the proxy's back.
+pub layer HttpFetch(proxy: Option<str>): Fetch needs { http.Client, std.sys.Clock } {
+    fn page(url: str, options: FetchOptions) -> Page {
+        if proxy is .Some(_) && !is_bad_url(url, options) { return Page { url: url.clone() } }
+        fetch_page(url, options)
+    }
+}
+
+/// The rest of a longer page is not read.
+priv const PAGE_LIMIT: u64 = 8_388_608
+priv const READ_STEP: u64 = 65_536
+priv const MAX_REDIRECTS: u64 = 10
+priv const PHASE_MS: u64 = 15_000
+/// For all redirects of one page together.
+priv const PAGE_MS: u64 = 60_000
+
+priv struct Hop { status: u16, location: str }
+
+priv struct Answer { status: u16, hops: Vec<Hop>, content_type: str, body: Vec<u8> }
+
+/// Why no answer arrived; Python logs it and returns an empty result.
+@derive(Copy)
+priv struct Unreachable {}
+
+priv fn fetch_page(url: str, options: FetchOptions) -> Page needs { http.Client, std.sys.Clock } {
+    if is_bad_url(url, options) { return Page { url: url.clone(), bad: true } }
+    let method: http.Method = if options.head_only || has_skipped_mime(url) { .Head } else { .Get }
+    let asked: str = url.clone()
+    let answer: Answer = request_page(asked, method) catch { Unreachable {} => return Page { url: asked } }
+    if answer.status == 403 && asked.ends_with("/") {
+        asked = url[0..url.len() - 1].clone()
+        std.sys.Clock.sleep(std.time.seconds(1))
+        answer = request_page(asked, method) catch { Unreachable {} => return Page { url: asked } }
+    }
+    let status: Option<i64> = .Some(answer.status.to_i64())
+    if method is .Head { return Page { url: asked, mime: true, status } }
+    describe(url, answer)
+}
+
+/// A page behind permanent redirects reports the last one's status and `Location` as sent.
+priv fn describe(url: str, answer: Answer) -> Page {
+    let page: Page = Page { url: url.clone(), status: .Some(answer.status.to_i64()) }
+    if answer.status == 200 {
+        for hop in answer.hops {
+            if hop.status != 301 && hop.status != 308 { break }
+            page.url = hop.location.clone()
+            page.status = .Some(hop.status.to_i64())
+        }
+    }
+    let charset: str = declared_charset(answer.body, answer.content_type)
+    let .Some(text) = decode_body(answer.body, charset) else { return page }
+    let Summary { title, desc, keywords } = summarize(text)
+    page.title = title
+    page.desc = desc
+    page.keywords = keywords
+    page
+}
+
+priv fn request_page(url: str, method: http.Method) -> Answer
+    needs { http.Client, std.sys.Clock }
+    fails { Unreachable }
+{
+    let .Some(address) = request_address(url) else { fail Unreachable {} }
+    let deadline: u64 = std.sys.Clock.now() + PAGE_MS * 1_000_000
+    let hops: Vec<Hop> = []
+    let current: http.Method = method
+    loop {
+        let now: u64 = std.sys.Clock.now()
+        if now >= deadline { fail Unreachable {} }
+        let request: http.ClientRequest = page_request(address, current, (deadline - now) / 1_000_000 + 1)?
+        let (status, headers, body) = http.OpenedResponse.into_parts(http.Client.open(request) catch { _ => fail Unreachable {} })
+        let location: Vec<u8> = if http.is_redirect(status) { header_bytes(headers, "Location") } else { [] }
+        if location.is_empty() {
+            let content: Vec<u8> = read_page(move body)?
+            return Answer { status, hops, content_type: std.text.from_windows_1252(header_bytes(headers, "Content-Type")), body: content }
+        }
+        let _ = try http.Client.close_body(move body)
+        if hops.len() == MAX_REDIRECTS { fail Unreachable {} }
+        let .Some(next) = redirect_address(address, location) else { fail Unreachable {} }
+        hops.push(Hop { status, location: std.text.from_utf8_lossy(location) })
+        address = next
+        if status == 303 { current = .Get }
+    }
+}
+
+priv fn page_request(address: str, method: http.Method, total_ms: u64) -> http.ClientRequest fails { Unreachable } {
+    let request: http.ClientRequest = http.ClientRequest.new(method, address)
+        .with_timeout(http.ClientTimeout { connect_ms: PHASE_MS, headers_ms: PHASE_MS, idle_ms: PHASE_MS, total_ms })
+        .with_max_response_bytes(PAGE_LIMIT + READ_STEP)
+    for (name, value) in [
+        ("User-Agent", "Mozilla/5.0 (X11; Linux x86_64; rv:145.0) Gecko/20100101 Firefox/145.0"),
+        ("Sec-Fetch-Mode", "navigate"),
+        ("Accept", "*/*"),
+        ("DNT", "1"),
+    ] {
+        request = request.with_header(name, value) catch { _ => fail Unreachable {} }
+    }
+    request
+}
+
+priv fn read_page(move body: http.BodyHandle) -> Vec<u8> needs { http.Client } fails { Unreachable } {
+    let content: Vec<u8> = []
+    let complete: bool = false
+    while !complete && content.len() < PAGE_LIMIT {
+        let .Ok(chunk) = try http.Client.read_body(mut body, READ_STEP) else { break }
+        content.push_bytes(chunk.data)
+        complete = chunk.done
+    }
+    let _ = try http.Client.close_body(move body)
+    if !complete && content.len() < PAGE_LIMIT { fail Unreachable {} }
+    content
+}
+
+priv fn header_bytes(headers: http.ClientHeaders, name: str) -> Vec<u8> {
+    if headers.get_bytes(name) is .Some(value) { value.to_vec() } else { [] }
+}
