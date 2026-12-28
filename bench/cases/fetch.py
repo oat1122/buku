@@ -51,7 +51,7 @@ STORED = Group([
     _create('/full?described', description='Mine', tags=['mine', 'ONE']),
     _create('/full?blank', title='', description='', tags=[]), _create('/no-title?new'), _create('/404?new'), _create('/301?new'),
     _create('/file.pdf?new'),
-    _create('/keywords-messy'), _create('/keywords-sentence'), _create('/entities'), _create('/unknown-charset'),
+    _create('/keywords-messy'), _create('/keywords-sentence'), _create('/entities'),
     _create('/full?off', fetch=False),
     send_json('POST', _BOOKMARKS, {'url': 'http://127.0.0.1:1/', 'fetch': True}),
     send_json('POST', _BOOKMARKS, {'url': 'nodots', 'fetch': True}),

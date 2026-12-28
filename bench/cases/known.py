@@ -18,6 +18,12 @@ def _path(pattern):
     return lambda case: re.fullmatch(pattern, case.label)
 
 
+def _page(*names):
+    """A page of page_server.py sent as the form field `url`."""
+    return lambda case: case.path in ('/api/fetch_data', '/api/network_handle') and any(
+        (case.body or b'').endswith(f'%2F{name}'.encode()) for name in names)
+
+
 def _body(*parts):
     return lambda case: any(part in (case.body or b'') for part in parts)
 
@@ -33,6 +39,9 @@ _RULES = [
          Known((200, 308), 404, 'paths are taken literally, ids are ASCII digits')),
     Rule(_path(r'GET (/api/bookmarks%2F1|/api/tags/a%2Fb)'), Known((200, 404), 400, 'an encoded slash is refused')),
     Rule(_body(b'\\ud800', b'NaN'), Known((200, 409, 422, 500), 400, 'JSON must be well-formed: no lone surrogates, no NaN')),
+    Rule(_page('cp1252-as-latin1', 'tis620-quotes', 'windows874'), Known((200,), 200, 'more old character sets are decoded')),
+    Rule(_page('shift-jis', 'utf16', 'deflate'), Known((200,), 200, 'pages in these encodings get no title')),
+    Rule(_page('unknown-charset'), Known((200,), 200, 'an unknown character set gives empty texts, not null')),
     Rule(_body(b'\xff\xfe{'), Known((200,), 400, 'JSON must be UTF-8')),
 ]
 

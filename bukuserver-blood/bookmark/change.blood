@@ -39,7 +39,8 @@ pub fn update_bookmark(id: i64, change: Change, permit_ip: bool) -> bool
     needs { Store, Fetch, std.tasks.Tasks }
     fails { StoreError }
 {
-    if change == (Change {}) { return refresh_bookmarks([id], 1, permit_ip)? }
+    // The reference forgets `permit_ip` here, as it does for POST .../refresh.
+    if change == (Change {}) { return refresh_bookmarks([id], 1, true)? }
     let full: Change = change.clone()
     if change.url is .Some(url) && change.title is .None {
         let page: Page = Fetch.page(url, FetchOptions { permit_ip })
