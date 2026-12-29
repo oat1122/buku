@@ -26,7 +26,8 @@ def main(minutes, rows):
         died = server.has_died()
     finally:
         server.stop()
-    problem = subprocess.run(['sqlite3', str(server.db), 'PRAGMA integrity_check'], capture_output=True, text=True, check=True).stdout.strip()
+    check = subprocess.run(['sqlite3', str(server.db), 'PRAGMA integrity_check'], capture_output=True, text=True, check=True)
+    problem = check.stdout.strip()
     print(json.dumps({**totals, 'died': died, 'integrity_check': problem, 'rss_mb_each_cycle': memory,
                       'log': server.log.read_text(encoding='utf-8')[-300:]}, indent=1))
 

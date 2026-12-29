@@ -26,8 +26,7 @@ WRITES = Group([
     # Validation, from test_api_tag in tests/test_server.py
     send_json('PUT', '/api/tags/test', {'tags': 'string'}),
     *(send_json('PUT', '/api/tags/test', body) for body in ({}, {'tags': None}, {'tags': ''}, {'tags': []}, {'tags': {}}, {'tags': 5},
-                                                            {'tags': True},
-                                                         {'tags': {'a': 1}}, None, {'other': 1})),
+                                                            {'tags': True}, {'tags': {'a': 1}}, None, {'other': 1})),
     send_json('PUT', '/api/tags/test', {'tags': ['ok', '', None]}),
     send_json('PUT', '/api/tags/test', {'tags': ['one,two', 3]}),
     send_json('PUT', '/api/tags/test', {'tags': [' ', '\t', ',', ' a']}),

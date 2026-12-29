@@ -11,13 +11,14 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-import buku
-
 from servers import BLOOD, FIRST_PORT, WORK, Server
+
+import buku
 
 
 def _ask(server, method, path, value=None):
-    req = urllib.request.Request(server.url + path, value and json.dumps(value).encode(), {'Content-Type': 'application/json'}, method=method)
+    body = value and json.dumps(value).encode()
+    req = urllib.request.Request(server.url + path, body, {'Content-Type': 'application/json'}, method=method)
     try:
         with urllib.request.urlopen(req, timeout=30) as res:
             return json.load(res)
