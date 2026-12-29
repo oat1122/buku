@@ -64,6 +64,11 @@ export function App() {
     if (change.query?.trim() === '') setFound(null)
   }
 
+  /** Closes this dialog only: when its work ends late, the reader may be typing in another one. */
+  function close(dialog: Open) {
+    setOpen((now) => (now === dialog ? null : now))
+  }
+
   /** Lets the reader go on at once; the row on top of the list tells how it went. */
   async function add(draft: Draft, fetchPage: boolean, replaced?: Pending) {
     const twin = all?.bookmarks.find(({ url }) => url === draft.url)
@@ -89,14 +94,14 @@ export function App() {
     setPending((now) => now.filter((other) => other !== item))
   }
 
-  async function edit(original: Bookmark, draft: Draft) {
-    const changes = changedFields(original, draft)
+  async function edit(dialog: Extract<Open, { name: 'edit' }>, draft: Draft) {
+    const changes = changedFields(dialog.bookmark, draft)
     if (Object.keys(changes).length > 0) {
-      await editBookmark(original, changes)
+      await editBookmark(dialog.bookmark, changes)
       await refresh()
       toast.success('บันทึกแล้ว')
     }
-    setOpen(null)
+    close(dialog)
   }
 
   async function remove(bookmark: Bookmark) {
@@ -233,26 +238,26 @@ export function App() {
           )}
         </Page>
       </SidebarInset>
-      {open?.name === 'add' && <BookmarkForm isNew onSave={add} onClose={() => setOpen(null)} />}
+      {open?.name === 'add' && <BookmarkForm isNew onSave={add} onClose={() => close(open)} />}
       {open?.name === 'retry' && (
         <BookmarkForm
           isNew
           start={open.pending.draft}
           failed={open.pending}
           onSave={(draft, fetchPage) => add(draft, fetchPage, open.pending)}
-          onClose={() => setOpen(null)}
+          onClose={() => close(open)}
         />
       )}
       {open?.name === 'edit' && (
         <BookmarkForm
           isNew={false}
           start={open.bookmark}
-          onSave={(draft) => edit(open.bookmark, draft)}
-          onClose={() => setOpen(null)}
+          onSave={(draft) => edit(open, draft)}
+          onClose={() => close(open)}
         />
       )}
       {open?.name === 'delete' && (
-        <DeleteBookmark bookmark={open.bookmark} onDelete={() => remove(open.bookmark)} onClose={() => setOpen(null)} />
+        <DeleteBookmark bookmark={open.bookmark} onDelete={() => remove(open.bookmark)} onClose={() => close(open)} />
       )}
       <Toaster />
     </SidebarProvider>

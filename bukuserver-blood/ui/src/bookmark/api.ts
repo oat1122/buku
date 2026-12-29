@@ -1,4 +1,4 @@
-import { type Bookmark, type Draft, parseBookmarks } from './bookmark.ts'
+import { type Bookmark, type Draft, parseBookmark, parseBookmarks } from './bookmark.ts'
 
 /** `ms` is how long the server took to answer, as seen by the browser. */
 export type Answer = { bookmarks: Bookmark[]; ms: number }
@@ -36,24 +36,30 @@ export async function addBookmark(draft: Draft, fetchPage: boolean): Promise<voi
 }
 
 export async function editBookmark(bookmark: Bookmark, changes: Partial<Draft>): Promise<void> {
-  await write('PUT', `bookmarks/${await currentId(bookmark)}`, changes)
+  const { id, title, description } = await findCurrent(bookmark)
+  // Given a new address alone, the server replaces both with what it finds on the page, or with nothing.
+  const kept = changes.url === undefined ? {} : { title, description }
+  await write('PUT', `bookmarks/${id}`, { ...kept, ...changes })
 }
 
 export async function deleteBookmark(bookmark: Bookmark): Promise<void> {
-  await write('DELETE', `bookmarks/${await currentId(bookmark)}`)
+  await write('DELETE', `bookmarks/${(await findCurrent(bookmark)).id}`)
 }
 
-/** Ids shift when anything is deleted, also by the `buku` command; the address is unique, so it decides. */
-async function currentId({ id, url }: Bookmark): Promise<number> {
+/**
+ * The bookmark as the server has it now. Ids shift when anything is deleted, also by the `buku` command;
+ * the address is unique, so it decides.
+ */
+async function findCurrent({ id, url }: Bookmark): Promise<Bookmark> {
   const response = await request(`bookmarks/${id}`)
   if (response.ok) {
     const body: unknown = await response.json()
-    if (typeof body === 'object' && body !== null && 'url' in body && body.url === url) return id
+    if (typeof body === 'object' && body !== null && 'url' in body && body.url === url) return parseBookmark({ ...body, index: id })
   }
   const { bookmarks } = await listBookmarks()
   const found = bookmarks.find((bookmark) => bookmark.url === url)
   if (!found) throw new Error('ลิงก์นี้ถูกลบหรือถูกเปลี่ยนจากที่อื่นไปแล้ว ถ้ายังต้องการ ให้กด "เพิ่มลิงก์" เพื่อเก็บใหม่')
-  return found.id
+  return found
 }
 
 async function read(path: string, signal?: AbortSignal): Promise<Answer> {
