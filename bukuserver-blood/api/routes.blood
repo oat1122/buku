@@ -37,7 +37,7 @@ pub fn api_routes(mut b: http.RouterBuilder) needs { Settings } fails { http.Rou
 
 /// The route id of a request. The router refuses a segment that ends in a space or a dot, which a
 /// tag such as "etc." may do.
-pub fn route_of(req: http.Request) -> u32 {
+pub fn route_of(req: http.Request) -> u32 needs { Settings } {
     if req.route_id() != http.NO_ROUTE || odd_tag(req) is .None { return own_route_id(req) }
     match req.method() {
         .Get | .Head => 2u32,
@@ -47,14 +47,14 @@ pub fn route_of(req: http.Request) -> u32 {
     }
 }
 
-priv fn odd_tag(req: http.Request) -> Option<str> {
-    let target: str = std.text.from_utf8_lossy(req.path())
+priv fn odd_tag(req: http.Request) -> Option<str> needs { Settings } {
+    let target: str = own_path(std.text.from_utf8_lossy(req.path()), Settings.config().reverse_proxy_path)
     if !target.starts_with("/api/tags/") { return .None }
     let segment: str = target[10..target.len()].clone()
     if segment.is_empty() || segment.contains("/") || segment.lower().contains("%2f") { .None } else { .Some(segment) }
 }
 
-priv fn tag_param(req: http.Request) -> str { req.param(0) ?? odd_tag(req) ?? "" }
+priv fn tag_param(req: http.Request) -> str needs { Settings } { req.param(0) ?? odd_tag(req) ?? "" }
 
 /// Answers a request that matched one of `api_routes`.
 pub fn api_handle(mut req: http.Request) -> http.Response

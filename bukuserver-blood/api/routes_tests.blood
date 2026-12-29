@@ -26,6 +26,7 @@ test "the API also answers under the reverse proxy prefix" {
         let requests: [(http.Method, str)] = [
             (.Get, "/api/tags"), (.Delete, "/api/tags/x"), (.Get, "/api/bookmarks?order=id"), (.Post, "/api/bookmarks"),
             (.Put, "/api/bookmarks/3"), (.Get, "/api/bookmarks/search?keywords=a"), (.Get, "/bookmarklet"), (.Get, "/api/current_db"),
+            (.Get, "/api/tags/etc."), (.Put, "/api/tags/etc."), (.Delete, "/api/tags/etc."),
         ]
         for (method, target) in requests {
             let plain = http.call(method, target)

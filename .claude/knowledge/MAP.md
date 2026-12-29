@@ -11,3 +11,6 @@
 
 ## ต้องรู้ทุกงาน
 - [prompt เจอ EOF](prompt-eof.md) — `EOFError` เมื่อ stdin ไม่ใช่ TTY, test ที่ติด prompt
+
+## test ฝั่ง Python
+- [Flask-Admin รุ่นใหม่](flask-admin-navbar.md) — `test_env_reverse_proxy_path` ตก `'/buku/' != '/'`

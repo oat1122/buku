@@ -51,8 +51,8 @@ PAGES = {
     '/empty': Page(),
     '/spaces': _html('<title>\n   Many \t  spaces\n\n and\r\nlines\u00a0 \u3000end  </title>' + _meta('description', '  a \n\n  b\tc  ')),
     '/entities': _html('<title>&lt;b&gt; &amp; &quot;q&quot; &#39;a&#39; &copy; &#8364; &#x1F680; &nbsp;| &hellip; '
-                       '&unknown; &amp;amp; &notit; &#128; &#0;</title>'
-                       + _meta('description', 'Tom &amp; Jerry &#3585;&#x0E01; &ltnot; &copy=1')),
+                       '&unknown; &amp;amp; &notit; &#128; &#0;</title>' +
+                       _meta('description', 'Tom &amp; Jerry &#3585;&#x0E01; &ltnot; &copy=1')),
     '/og': _html(_TITLE + _meta('og:description', 'From Open Graph', 'property') + _meta('og:title', 'Open Graph title', 'property')),
     '/og-name': _html(_TITLE + _meta('og:description', 'Open Graph by name')),
     '/description-order': _html(_TITLE + _meta('og:description', 'Open Graph first', 'property') + _meta('description', 'Plain second')),

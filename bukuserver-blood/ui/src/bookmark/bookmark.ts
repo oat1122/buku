@@ -16,7 +16,7 @@ export function parseBookmarks(body: unknown): Bookmark[] {
   return list.map(parseBookmark)
 }
 
-function parseBookmark(item: unknown): Bookmark {
+export function parseBookmark(item: unknown): Bookmark {
   if (!isObject(item) || typeof item.index !== 'number' || typeof item.url !== 'string') {
     throw new TypeError('the answer has a bookmark without index or url')
   }

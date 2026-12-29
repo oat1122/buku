@@ -12,7 +12,8 @@ from servers import BENCH, BLOOD, FIRST_PORT, WORK, Server
 
 EDITS = 20
 PATIENCE = 2
-BUKU_EDIT = 'import sys, buku; db = buku.BukuDb(dbfile=sys.argv[1]); assert db.update_rec(7, title_in=sys.argv[2]); print("committed"); db.close()'
+BUKU_EDIT = ('import sys, buku; db = buku.BukuDb(dbfile=sys.argv[1]); assert db.update_rec(7, title_in=sys.argv[2]); '
+             'print("committed"); db.close()')
 
 
 def listen(server, heard):

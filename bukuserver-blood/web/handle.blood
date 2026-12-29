@@ -38,7 +38,7 @@ priv fn answer_page(req: http.Request, route: WebRoute, config: Config) -> http.
     needs { Store, Fetch, Settings, std.sys.Clock, std.sys.Fs, std.sys.Random, std.sys.Stdio, std.tasks.Tasks }
     fails { StoreError, std.os.Errno }
 {
-    let path: str = page_path(std.bytes.to_str(req.path()) ?? "", config.reverse_proxy_path)
+    let path: str = own_path(std.bytes.to_str(req.path()) ?? "", config.reverse_proxy_path)
     let args: Vec<(str, str)> = http.Form.parse(std.bytes.to_str(req.query()) ?? "")
     if http.Form.get_cloned(args, "db") is .Some(name) && switch_db(name, config) is .Failed { detail } {
         std.sys.Stdio.eprintln("error: cannot switch databases: $detail")
@@ -50,12 +50,6 @@ priv fn answer_page(req: http.Request, route: WebRoute, config: Config) -> http.
     if refused(visit, route) is .Some(res) { return res }
     let res: http.Response = page_of(mut visit, route)?
     finish_visit(visit, res, before)
-}
-
-/// "/buku/tag/" → "/tag/" behind a proxy with the prefix "/buku".
-priv fn page_path(path: str, prefix: str) -> str {
-    if prefix.is_empty() || !path.starts_with("$prefix/") { return path.clone() }
-    path[prefix.len()..path.len()].clone()
 }
 
 priv fn slashed_url(visit: Visit) -> str {
