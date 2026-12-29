@@ -18,3 +18,9 @@ pub fn own_route_id(req: http.Request) -> u32 {
     let id: u32 = req.route_id()
     if id == http.NO_ROUTE || id < PROXIED_ROUTES { id } else { id - PROXIED_ROUTES }
 }
+
+/// "/buku/tag/" → "/tag/" behind a proxy with the prefix "/buku".
+pub fn own_path(path: str, prefix: str) -> str {
+    if prefix.is_empty() || !path.starts_with("$prefix/") { return path.clone() }
+    path[prefix.len()..path.len()].clone()
+}
